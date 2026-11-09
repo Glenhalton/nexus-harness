@@ -37,6 +37,10 @@ type ListAgentsEntry =
     readonly status: 'running' | 'inactive'
     readonly parent?: SessionId
     readonly depth?: number
+    readonly toolCalls?: number
+    readonly writes?: number
+    readonly edits?: number
+    readonly lastTool?: string
   }
   | {
     readonly kind: 'diagnostic'
@@ -56,6 +60,44 @@ function statusOf(agents: { get(id: SessionId): Agent | undefined }, id: Session
   return agents.get(id)?.status === 'running' ? 'running' : 'inactive'
 }
 
+/** Summarize live tool-call telemetry from a loaded child session when non-empty. */
+function telemetryOf(
+  agents: { get(id: SessionId): Agent | undefined },
+  id: SessionId,
+): { readonly toolCalls: number; readonly writes: number; readonly edits: number; readonly lastTool?: string } | undefined {
+  const agent = agents.get(id)
+  if (agent === undefined || typeof agent.session?.snapshotEvents !== 'function') return undefined
+  // oxlint-disable-next-line typescript/no-deprecated -- Read live session events for child progress telemetry
+  const events = agent.session.snapshotEvents()
+  let startIndex = 0
+  for (let i = 0; i < events.length; i += 1) {
+    const ev = events[i]
+    if (ev?.type === 'session/end-seed' && ev.data.inherited === true) {
+      startIndex = i + 1
+    }
+  }
+  let toolCalls = 0
+  let writes = 0
+  let edits = 0
+  let lastTool: string | undefined
+  for (let i = startIndex; i < events.length; i += 1) {
+    const ev = events[i]
+    if (ev?.type === 'tool/call') {
+      toolCalls += 1
+      lastTool = ev.data.name
+      if (ev.data.name === 'write' || ev.data.name === 'write_file') writes += 1
+      else if (ev.data.name === 'edit' || ev.data.name === 'edit_file') edits += 1
+    }
+  }
+  if (toolCalls === 0) return undefined
+  return {
+    toolCalls,
+    writes,
+    edits,
+    ...lastTool === undefined ? {} : { lastTool },
+  }
+}
+
 /** Project one service row into the model-facing entry, or omit a one-shot child. */
 function project(
   agents: { get(id: SessionId): Agent | undefined },
@@ -69,12 +111,14 @@ function project(
   // One-shot children cannot be continued by send_message, so the model
   // never selects them; discovery still traversed them for descendants.
   if (entry.mode !== 'continuable') return undefined
+  const telemetry = telemetryOf(agents, entry.id)
   return {
     kind: 'child',
     id: entry.id,
     label: entry.label,
     status: statusOf(agents, entry.id),
     ...at,
+    ...telemetry === undefined ? {} : telemetry,
   }
 }
 
@@ -120,6 +164,10 @@ export function apply(ctx: Context): void {
                 status: { type: 'string', required: true, enum: ['running', 'inactive'] },
                 parent: { type: 'string' },
                 depth: { type: 'number' },
+                toolCalls: { type: 'number' },
+                writes: { type: 'number' },
+                edits: { type: 'number' },
+                lastTool: { type: 'string' },
               },
             },
             {
@@ -149,9 +197,13 @@ export function apply(ctx: Context): void {
               const at = request.scope === 'descendants'
                 ? ` parent=${String(entry.parent)} depth=${String(entry.depth)}`
                 : ''
-              return entry.kind === 'child'
-                ? `${entry.id} [${entry.status}]${at} — ${entry.label}`
-                : `${entry.id} [diagnostic: ${entry.reason}]${at}`
+              if (entry.kind !== 'child') {
+                return `${entry.id} [diagnostic: ${entry.reason}]${at}`
+              }
+              const progress = entry.toolCalls !== undefined && entry.toolCalls > 0
+                ? ` (tools=${String(entry.toolCalls)}, writes=${String(entry.writes ?? 0)}, edits=${String(entry.edits ?? 0)}${entry.lastTool === undefined ? '' : `, last=${entry.lastTool}`})`
+                : ''
+              return `${entry.id} [${entry.status}]${at}${progress} — ${entry.label}`
             }).join('\n'),
         }]
       },

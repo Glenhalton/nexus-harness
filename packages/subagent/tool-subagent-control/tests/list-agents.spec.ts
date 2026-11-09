@@ -352,4 +352,48 @@ describe('dsh-tool-subagent-control/list-agents', () => {
     expect(result.isError).toBe(false)
     expect(listDescendants).toHaveBeenCalledWith(parent.id, signal)
   })
+
+  it('includes live tool-call, write, edit, and lastTool telemetry when a loaded child has recorded tool calls', async () => {
+    const { ctx, parent } = await setup([])
+    ctx.subagents.listChildren = () => Promise.resolve([
+      {
+        id: SessionId('builder-child'),
+        createdAt: 1,
+        label: 'Phase 1 builder',
+        mode: 'continuable',
+      },
+    ])
+    const stubEvents = [
+      { type: 'tool/call', data: { turn: 1, step: 1, callId: ToolCallId('c1'), name: 'write', arguments: '{}' } },
+      { type: 'tool/call', data: { turn: 1, step: 2, callId: ToolCallId('c2'), name: 'edit', arguments: '{}' } },
+      { type: 'tool/call', data: { turn: 1, step: 3, callId: ToolCallId('c3'), name: 'write', arguments: '{}' } },
+    ]
+    vi.spyOn(ctx.agents, 'get').mockImplementation((id) => {
+      if (id === 'builder-child') {
+        return {
+          status: 'running',
+          session: { snapshotEvents: () => stubEvents },
+        } as never
+      }
+      return undefined
+    })
+
+    const result = await callTool(ctx, 'list_agents', {}, parent)
+    expect(result.isError).toBe(false)
+    expect(text(result)).toBe(
+      'builder-child [running] (tools=3, writes=2, edits=1, last=write) — Phase 1 builder',
+    )
+    expect(result.value).toEqual([
+      {
+        kind: 'child',
+        id: 'builder-child',
+        label: 'Phase 1 builder',
+        status: 'running',
+        toolCalls: 3,
+        writes: 2,
+        edits: 1,
+        lastTool: 'write',
+      },
+    ])
+  })
 })
