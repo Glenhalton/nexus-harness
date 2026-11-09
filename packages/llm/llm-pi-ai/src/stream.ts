@@ -31,6 +31,47 @@ export function mapUsage(usage: PiUsage): TokenUsage {
   }
 }
 
+const AFFORDABLE_TOKENS_PATTERNS: readonly RegExp[] = [
+  /can only afford\s+(\d+)/i,
+  /afford up to\s+(\d+)\s+tokens/i,
+  /maximum affordable tokens[:\s]+(\d+)/i,
+]
+
+function extractErrorMessages(error: unknown, seen = new Set<unknown>()): string[] {
+  if (error === null || error === undefined || seen.has(error)) return []
+  if (typeof error === 'string') return [error]
+  if (typeof error !== 'object') return []
+  seen.add(error)
+  const messages: string[] = []
+  const record = error as Record<string, unknown>
+  if (typeof record.message === 'string') messages.push(record.message)
+  if (typeof record.errorMessage === 'string') messages.push(record.errorMessage)
+  if ('failure' in record) messages.push(...extractErrorMessages(record.failure, seen))
+  if ('error' in record) messages.push(...extractErrorMessages(record.error, seen))
+  if ('reason' in record) messages.push(...extractErrorMessages(record.reason, seen))
+  if ('cause' in record) messages.push(...extractErrorMessages(record.cause, seen))
+  return messages
+}
+
+/**
+ * Extract the maximum affordable token ceiling reported by a provider HTTP 402
+ * or credit-limit error (e.g. OpenRouter's `can only afford <N>`).
+ * @param error - thrown error, failure payload, or raw message string.
+ * @returns the parsed non-negative integer token ceiling, or `undefined` when absent.
+ */
+export function parseAffordableTokensFromError(error: unknown): number | undefined {
+  for (const text of extractErrorMessages(error)) {
+    for (const pattern of AFFORDABLE_TOKENS_PATTERNS) {
+      const match = pattern.exec(text)
+      if (match?.[1] !== undefined) {
+        const parsed = Number.parseInt(match[1], 10)
+        if (Number.isSafeInteger(parsed) && parsed >= 0) return parsed
+      }
+    }
+  }
+  return undefined
+}
+
 // XXX(pi-ai upstream): pi-ai flattens the caught error to `error.message`
 // (api/anthropic-messages.js: `errorMessage = error instanceof Error ?
 // error.message : JSON.stringify(error)`), discarding the original Error and its
@@ -41,7 +82,13 @@ export function mapUsage(usage: PiUsage): TokenUsage {
 // us capture the cause ourselves), classify on `code`/`cause` instead of text.
 function classifyPiAiError(message: string): string {
   if (/\b(?:401|403)\b/.test(message)) return 'AUTH'
-  if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE
+  if (
+    isQuotaExceededError(message)
+    || /\b402\b|payment required|requires more credits/i.test(message)
+    || parseAffordableTokensFromError(message) !== undefined
+  ) {
+    return QUOTA_EXCEEDED_CODE
+  }
   if (/\b429\b|rate.?limit/i.test(message)) return 'RATE_LIMIT'
   // A rejected request body (gateway or provider size cap): resending the
   // same request cannot succeed, so it is invalid, not transient.

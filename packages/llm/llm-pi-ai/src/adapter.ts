@@ -40,8 +40,10 @@ import type {
 import {
   attributionHeaders,
   contentHasImage,
+  isQuotaExceededError,
   LlmAdapter,
   LlmError,
+  QUOTA_EXCEEDED_CODE,
   ReasoningEffortId,
 } from '@deepseek-ai/dsh-llm'
 import type {
@@ -60,7 +62,9 @@ import { idleWatchdog, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { toPiContext } from './context.ts'
 import { createModels, getSupportedThinkingLevels } from './models.ts'
-import { toStreamChunks } from './stream.ts'
+import { parseAffordableTokensFromError, toStreamChunks } from './stream.ts'
+
+export { parseAffordableTokensFromError } from './stream.ts'
 
 /** One resolution's frozen view: the profiles and the collection built from them. */
 interface PiAiSnapshot {
@@ -201,6 +205,51 @@ function reasoningInfo(
   }
 }
 
+/** Minimum clamped max_tokens floor below which a model is considered unserviceable on current credits. */
+const MIN_USABLE_CLAMPED_TOKENS = 1024
+
+/** Compute a safe clamped max_tokens ceiling from a provider's reported affordable token count. */
+function computeClampedTokens(affordable: number): number {
+  const scaled = Math.floor(affordable * 0.95)
+  if (scaled >= MIN_USABLE_CLAMPED_TOKENS) return scaled
+  return affordable
+}
+
+/** Extract the requested token count from a 402 error message when present. */
+function parseRequestedTokensFromError(error: unknown): number | undefined {
+  const text = typeof error === 'string'
+    ? error
+    : (typeof error === 'object' && error !== null && 'message' in error && typeof (error as { message?: unknown }).message === 'string'
+      ? (error as { message: string }).message
+      : undefined)
+  if (text === undefined) return undefined
+  const match = /requested up to\s+(\d+)\s+tokens/i.exec(text)
+  if (match?.[1] === undefined) return undefined
+  const parsed = Number.parseInt(match[1], 10)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
+}
+
+/** Check whether a pre-output failure is a credit/quota/model/provider error eligible for fallbackModels failover. */
+function isFallbackEligibleError(failure: unknown): boolean {
+  if (parseAffordableTokensFromError(failure) !== undefined) return true
+  const code = typeof failure === 'object' && failure !== null && 'code' in failure
+    && typeof (failure as { code?: unknown }).code === 'string'
+    ? (failure as { code: string }).code
+    : undefined
+  if (code === QUOTA_EXCEEDED_CODE || code === 'UNKNOWN_MODEL' || code === 'SERVER') return true
+  const message = typeof failure === 'string'
+    ? failure
+    : (typeof failure === 'object' && failure !== null && 'message' in failure
+      && typeof (failure as { message?: unknown }).message === 'string'
+      ? (failure as { message: string }).message
+      : '')
+  if (message.length === 0) return false
+  return isQuotaExceededError(message)
+    || /\b(?:402|404|502|503|504)\b/i.test(message)
+    || /payment required|requires more credits|insufficient.*(?:credits?|balance|funds|quota)/i.test(message)
+    || /model.*not.*found|no endpoints? found|does not exist|model.*unavailable/i.test(message)
+}
+
 /** Merge deployment headers while removing case-insensitive attribution collisions. */
 function requestHeaders(headers: Readonly<Record<string, string>> | undefined): Record<string, string> {
   const attribution = attributionHeaders()
@@ -218,6 +267,7 @@ function requestHeaders(headers: Readonly<Record<string, string>> | undefined): 
  */
 export class PiAiAdapter extends LlmAdapter {
   private snapshot: PiAiSnapshot | undefined
+  private readonly affordableMaxTokens = new Map<string, number>()
 
   constructor(private readonly config: PiAiAdapterOptions) {
     super()
@@ -327,6 +377,33 @@ export class PiAiAdapter extends LlmAdapter {
     return this.streamWithSnapshot(options, this.current())
   }
 
+  /** Find the first untried, serviceable fallback model configured on the profile. */
+  private findNextFallbackModel(
+    snapshot: PiAiSnapshot,
+    profile: ResolvedPiAiProviderProfile,
+    provider: string,
+    currentModel: Model<Api>,
+    triedModels: ReadonlySet<string>,
+    containsImage: boolean,
+  ): Model<Api> | undefined {
+    const fallbacks = profile.fallbackModels
+    if (fallbacks === undefined || fallbacks.length === 0) return undefined
+    for (const candidateId of fallbacks) {
+      if (triedModels.has(candidateId)) continue
+      if (profile.modelErrors.has(candidateId)) continue
+      const resolved = snapshot.models.getModel(provider, candidateId)
+      if (resolved === undefined) continue
+      if (containsImage && !resolved.input.includes('image')) continue
+      return resolved
+    }
+    for (const candidateId of fallbacks) {
+      if (triedModels.has(candidateId)) continue
+      if (profile.modelErrors.has(candidateId)) continue
+      return { ...currentModel, id: candidateId, name: candidateId }
+    }
+    return undefined
+  }
+
   private async * streamWithSnapshot(
     options: GenerateOptions,
     snapshot: PiAiSnapshot,
@@ -377,38 +454,141 @@ export class PiAiAdapter extends LlmAdapter {
             maxBytes: profile.requestImageMaxBytes,
           },
         }, onReplayDegrade)
-      const events = snapshot.models.streamSimple(model, context, {
-        ...profileOptions(profile, reasoning, apiKey),
-        ...options.temperature === undefined ? {} : { temperature: options.temperature },
-        ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
-        ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
-        signal: watchdog.signal,
-        // Profile headers are deployment-owned; attribution names are
-        // Harness-owned and therefore win collisions.
-        headers: requestHeaders(profile.headers),
-      })
-      const iterator = toStreamChunks(events, model.contextWindow, options.signal, model.id)[Symbol.asyncIterator]()
-      let exhausted = false
-      try {
-        while (true) {
-          const result = await watchdog.next(iterator)
-          const timeout = timeoutOf(watchdog.signal, 'LLM_STREAM_IDLE_TIMEOUT')
-          if (timeout !== undefined) throw timeout
-          if (result.done) {
-            exhausted = true
-            return
-          }
-          yield result.value
-        }
-      } finally {
-        if (!exhausted) {
-          consumer.abort('pi-ai stream consumer stopped')
-          try {
-            await iterator.return(undefined)
-          } catch (_abortedSdkTeardown) {
-            // The stable signal already owns SDK termination; return-time abort cannot add an outcome.
+
+      let currentModel = model
+      let currentReasoning = reasoning
+      let clampedRetryUsed = false
+      const triedModels = new Set<string>([model.id])
+      const modelCacheKey = (modelId: string): string => `${options.provider}/${modelId}`
+
+      const tryRecoverAttempt = (failure: unknown, requestedMaxTokens: number): boolean => {
+        const affordable = parseAffordableTokensFromError(failure)
+        if (affordable !== undefined && !clampedRetryUsed) {
+          const clamped = computeClampedTokens(affordable)
+          const requestedFromError = parseRequestedTokensFromError(failure)
+          const effectiveRequested = options.maxTokens !== undefined
+            ? options.maxTokens
+            : Math.max(requestedMaxTokens, requestedFromError ?? 0)
+          if (clamped >= MIN_USABLE_CLAMPED_TOKENS && effectiveRequested > clamped) {
+            this.affordableMaxTokens.set(modelCacheKey(currentModel.id), clamped)
+            clampedRetryUsed = true
+            return true
           }
         }
+        if (isFallbackEligibleError(failure)) {
+          const nextModel = this.findNextFallbackModel(
+            snapshot,
+            profile,
+            options.provider,
+            currentModel,
+            triedModels,
+            containsImage,
+          )
+          if (nextModel !== undefined) {
+            triedModels.add(nextModel.id)
+            currentModel = nextModel
+            currentReasoning = describableReasoningLevel(
+              currentModel,
+              options.reasoningEffort ?? profile.reasoning,
+            )
+            clampedRetryUsed = false
+            return true
+          }
+        }
+        return false
+      }
+
+      while (true) {
+        const cachedCeiling = this.affordableMaxTokens.get(modelCacheKey(currentModel.id))
+        const explicitRequested = options.maxTokens ?? profile.configuredMaxTokens.get(currentModel.id)
+        const requestedMaxTokens = explicitRequested ?? currentModel.maxTokens
+        const attemptMaxTokens = cachedCeiling !== undefined
+          ? (explicitRequested !== undefined ? Math.min(explicitRequested, cachedCeiling) : cachedCeiling)
+          : options.maxTokens
+
+        const attemptConsumer = new AbortController()
+        const attemptSignal = AbortSignal.any([watchdog.signal, attemptConsumer.signal])
+        const events = snapshot.models.streamSimple(currentModel, context, {
+          ...profileOptions(profile, currentReasoning, apiKey),
+          ...options.temperature === undefined ? {} : { temperature: options.temperature },
+          ...attemptMaxTokens === undefined ? {} : { maxTokens: attemptMaxTokens },
+          ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
+          signal: attemptSignal,
+          // Profile headers are deployment-owned; attribution names are
+          // Harness-owned and therefore win collisions.
+          headers: requestHeaders(profile.headers),
+        })
+        const iterator = toStreamChunks(
+          events,
+          currentModel.contextWindow,
+          options.signal,
+          currentModel.id,
+        )[Symbol.asyncIterator]()
+        let exhausted = false
+        let emittedContent = false
+        let pendingUsage: StreamChunk | undefined
+        let shouldRetry = false
+        try {
+          while (true) {
+            const result = await watchdog.next(iterator)
+            const timeout = timeoutOf(watchdog.signal, 'LLM_STREAM_IDLE_TIMEOUT')
+            if (timeout !== undefined) throw timeout
+            if (result.done) {
+              if (pendingUsage !== undefined) yield pendingUsage
+              exhausted = true
+              return
+            }
+            const chunk = result.value
+            if (chunk.type === 'usage' && !emittedContent) {
+              pendingUsage = chunk
+              continue
+            }
+            if (chunk.type === 'finish') {
+              if (
+                !emittedContent
+                && chunk.reason.kind === 'error'
+                && !options.signal?.aborted
+                && tryRecoverAttempt(chunk.reason.failure, requestedMaxTokens)
+              ) {
+                shouldRetry = true
+                break
+              }
+              if (pendingUsage !== undefined) {
+                yield pendingUsage
+                pendingUsage = undefined
+              }
+              yield chunk
+              continue
+            }
+            emittedContent = true
+            if (pendingUsage !== undefined) {
+              yield pendingUsage
+              pendingUsage = undefined
+            }
+            yield chunk
+          }
+        } catch (attemptError: unknown) {
+          if (
+            !emittedContent
+            && timeoutOf(watchdog.signal, 'LLM_STREAM_IDLE_TIMEOUT') === undefined
+            && !options.signal?.aborted
+            && tryRecoverAttempt(attemptError, requestedMaxTokens)
+          ) {
+            shouldRetry = true
+          } else {
+            throw attemptError
+          }
+        } finally {
+          if (!exhausted) {
+            attemptConsumer.abort('pi-ai stream consumer stopped')
+            try {
+              await iterator.return(undefined)
+            } catch (_abortedSdkTeardown) {
+              // The stable signal already owns SDK termination; return-time abort cannot add an outcome.
+            }
+          }
+        }
+        if (!shouldRetry) return
       }
     } catch (error: unknown) {
       if (timeoutOf(watchdog.signal, 'LLM_STREAM_IDLE_TIMEOUT') !== undefined) {

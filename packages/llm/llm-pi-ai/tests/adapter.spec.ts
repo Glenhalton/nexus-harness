@@ -11,7 +11,7 @@ import type {
 } from '@deepseek-ai/dsh-attachment'
 import LlmRuntime, { createToolResultMessage, createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, ReasoningEffortId, userAgent } from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
-import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
+import { parseAffordableTokensFromError, PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { DEFAULT_MAX_REQUEST_IMAGE_BYTES, resolveProfiles } from '../src/config.ts'
@@ -1032,5 +1032,131 @@ describe('abort wiring', () => {
     }
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(server.requests).toHaveLength(1)
+  })
+})
+
+describe('affordable token clamping and fallbackModels failover', () => {
+  it('parses affordable token limits from OpenRouter 402 and credit-limit errors', () => {
+    expect(parseAffordableTokensFromError(
+      'This request requires more credits, or fewer max_tokens. You requested up to 128000 tokens, but can only afford 84831.',
+    )).toBe(84831)
+    expect(parseAffordableTokensFromError(
+      new Error('402 You requested up to 128000 tokens, but can only afford 84831.'),
+    )).toBe(84831)
+    expect(parseAffordableTokensFromError({
+      failure: { message: 'Credit limit reached: you can afford up to 16384 tokens on this key.' },
+    })).toBe(16384)
+    expect(parseAffordableTokensFromError('Maximum affordable tokens: 4096')).toBe(4096)
+    expect(parseAffordableTokensFromError('HTTP 500 internal error')).toBeUndefined()
+    expect(parseAffordableTokensFromError(null)).toBeUndefined()
+  })
+
+  it('automatically retries same-turn with clamped maxTokens on HTTP 402 and caches the ceiling for subsequent calls', async () => {
+    const server = await mockServer([
+      {
+        status: 402,
+        body: JSON.stringify({
+          error: {
+            message: 'This request requires more credits, or fewer max_tokens. You requested up to 128000 tokens, but can only afford 84831.',
+          },
+        }),
+      },
+      { events: textEvents },
+      { events: textEvents },
+      { events: textEvents },
+    ])
+    const ctx = await harness(server.url)
+
+    const first = await assemble(ctx, {
+      model: 'deepseek-v4-flash',
+      maxTokens: 128000,
+      messages: [],
+    })
+    expect(first.finish).toEqual({ kind: 'stop' })
+    expect(first.message.content).toEqual([{ type: 'text', text: 'hello' }])
+    expect(server.requests).toHaveLength(2)
+    expect(server.requests[0]).toMatchObject({
+      model: 'deepseek-v4-flash',
+      max_tokens: 128000,
+    })
+    const expectedClamped = Math.floor(84831 * 0.95)
+    expect(expectedClamped).toBeLessThanOrEqual(84831)
+    expect(server.requests[1]).toMatchObject({
+      model: 'deepseek-v4-flash',
+      max_tokens: expectedClamped,
+    })
+
+    // Subsequent call automatically clamps maxTokens without hitting 402 again.
+    const second = await assemble(ctx, {
+      model: 'deepseek-v4-flash',
+      maxTokens: 128000,
+      messages: [],
+    })
+    expect(second.finish).toEqual({ kind: 'stop' })
+    expect(server.requests).toHaveLength(3)
+    expect(server.requests[2]).toMatchObject({
+      model: 'deepseek-v4-flash',
+      max_tokens: expectedClamped,
+    })
+
+    // Smaller explicit maxTokens below the cached ceiling is preserved as-is.
+    const third = await assemble(ctx, {
+      model: 'deepseek-v4-flash',
+      maxTokens: 4096,
+      messages: [],
+    })
+    expect(third.finish).toEqual({ kind: 'stop' })
+    expect(server.requests).toHaveLength(4)
+    expect(server.requests[3]).toMatchObject({
+      model: 'deepseek-v4-flash',
+      max_tokens: 4096,
+    })
+  })
+
+  it('fails over to fallbackModels when primary model returns 402 with insufficient affordable tokens (< 1024) or 404', async () => {
+    const server = await mockServer([
+      {
+        status: 402,
+        body: JSON.stringify({
+          error: {
+            message: 'This request requires more credits, or fewer max_tokens. You requested up to 128000 tokens, but can only afford 512.',
+          },
+        }),
+      },
+      { events: textEvents },
+      {
+        status: 404,
+        body: JSON.stringify({
+          error: {
+            message: 'No endpoints found for deepseek-v4-pro',
+          },
+        }),
+      },
+      { events: textEvents },
+    ])
+    const ctx = await harness(server.url, {
+      fallbackModels: ['deepseek-v4-flash'],
+    })
+
+    const from402 = await assemble(ctx, {
+      model: 'deepseek-v4-pro',
+      maxTokens: 128000,
+      messages: [],
+    })
+    expect(from402.finish).toEqual({ kind: 'stop' })
+    expect(from402.message.content).toEqual([{ type: 'text', text: 'hello' }])
+    expect(server.requests).toHaveLength(2)
+    expect(server.requests[0]).toMatchObject({ model: 'deepseek-v4-pro' })
+    expect(server.requests[1]).toMatchObject({ model: 'deepseek-v4-flash' })
+
+    const from404 = await assemble(ctx, {
+      model: 'deepseek-v4-pro',
+      messages: [],
+    })
+    expect(from404.finish).toEqual({ kind: 'stop' })
+    expect(from404.message.content).toEqual([{ type: 'text', text: 'hello' }])
+    expect(server.requests).toHaveLength(4)
+    expect(server.requests[2]).toMatchObject({ model: 'deepseek-v4-pro' })
+    expect(server.requests[3]).toMatchObject({ model: 'deepseek-v4-flash' })
   })
 })

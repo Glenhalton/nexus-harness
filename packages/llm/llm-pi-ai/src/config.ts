@@ -124,6 +124,14 @@ export interface PiAiProviderProfile {
    */
   modelOverrides?: Record<string, PiAiModelOverride>
   /**
+   * Ordered fallback model ids on this provider route. When a request fails
+   * before emitting assistant output with an unrecoverable provider, credit,
+   * or model error (such as HTTP 402 below a usable token floor or HTTP 404
+   * model not found), the adapter transparently retries with the first
+   * available fallback model.
+   */
+  fallbackModels?: readonly string[]
+  /**
    * pi-ai wire-compatibility switches defaulting every model on this route
    * whose protocol declares them; each model's own `compat` overrides per
    * field. What neither sets keeps the installed catalog entry's value, then
@@ -224,6 +232,8 @@ export interface ResolvedPiAiProviderProfile
    * own, so a catalog capability must not appear here.
    */
   configuredMaxTokens: ReadonlyMap<string, number>
+  /** Ordered fallback model ids configured on this provider route, when present. */
+  fallbackModels?: readonly string[]
 }
 
 /** Plugin configuration: the provider routes this instance owns. */
@@ -339,6 +349,7 @@ const profile = z.object({
   baseURL: z.string(),
   models: z.array(modelProfile),
   modelOverrides: z.dict(modelOverride),
+  fallbackModels: z.array(z.string()) as unknown as z<readonly string[]>,
   compat: compatProfile,
   defaultContextWindow: z.number().step(1).min(1).default(DEFAULT_CONTEXT_WINDOW),
   defaultMaxTokens: z.number().step(1).min(1).default(DEFAULT_MAX_TOKENS),
@@ -434,6 +445,16 @@ export function resolveProfiles(
     if (source.displayName !== undefined && source.displayName.length === 0) {
       throw new Error(`llm-pi-ai: provider "${provider}" has an empty displayName`)
     }
+    if (source.fallbackModels !== undefined) {
+      if (!Array.isArray(source.fallbackModels)) {
+        throw new Error(`llm-pi-ai: provider "${provider}" fallbackModels must be an array of model ids`)
+      }
+      for (const fallbackModel of source.fallbackModels) {
+        if (typeof fallbackModel !== 'string' || fallbackModel.trim().length === 0) {
+          throw new Error(`llm-pi-ai: provider "${provider}" fallbackModels entries must be non-empty model ids`)
+        }
+      }
+    }
     assertValidHeaders(provider, source.headers)
     const streamIdleTimeoutMs = source.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS
     if (!Number.isFinite(streamIdleTimeoutMs)
@@ -496,7 +517,15 @@ export function resolveProfiles(
       if (validation === 'strict' || !(error instanceof PiAiCatalogError)) throw error
       catalogError ??= error.message
     }
-    const { apiKeyEnv, retryPolicy, models: _models, displayName: _displayName, enabled: _enabled, ...rest } = source
+    const {
+      apiKeyEnv,
+      retryPolicy,
+      models: _models,
+      displayName: _displayName,
+      enabled: _enabled,
+      fallbackModels,
+      ...rest
+    } = source
     const enabled = source.enabled ?? true
     resolved.set(provider, {
       ...rest,
@@ -504,6 +533,7 @@ export function resolveProfiles(
       displayName,
       enabled,
       ...apiKeyEnv === undefined ? {} : { apiKeyEnv: credentialRef(apiKeyEnv) },
+      ...fallbackModels === undefined || fallbackModels.length === 0 ? {} : { fallbackModels: [...fallbackModels] },
       streamIdleTimeoutMs,
       maxRequestImageBytes,
       requestImagePixelBudget,

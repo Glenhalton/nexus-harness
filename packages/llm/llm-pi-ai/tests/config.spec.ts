@@ -106,4 +106,25 @@ describe('request image policy bounds', () => {
       assertServiceable(programmatic)
     }).toThrow(message)
   })
+
+  it('validates and preserves fallbackModels on resolved provider profiles', () => {
+    const resolved = resolveProfiles({
+      'acme-gateway': {
+        api: 'openai-completions',
+        baseURL: 'https://acme.test',
+        models: [{ id: 'primary' }, { id: 'fallback-a' }, { id: 'fallback-b' }],
+        fallbackModels: ['fallback-a', 'fallback-b'],
+      },
+    })
+    expect(resolved.get('acme-gateway')?.fallbackModels).toEqual(['fallback-a', 'fallback-b'])
+
+    expect(() => resolveProfiles({
+      'acme-gateway': {
+        api: 'openai-completions',
+        baseURL: 'https://acme.test',
+        models: [{ id: 'primary' }],
+        fallbackModels: [''],
+      },
+    })).toThrow(/fallbackModels entries must be non-empty model ids/)
+  })
 })
