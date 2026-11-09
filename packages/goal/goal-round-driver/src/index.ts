@@ -72,6 +72,32 @@ function renderThrown(value: unknown): string {
   return value instanceof Error ? value.message : String(value)
 }
 
+/** Whether `candidate` is a live direct or transitive child of `ancestor`. */
+function isDescendantAgent(ctx: Context, candidate: Agent, ancestor: Agent): boolean {
+  if (candidate === ancestor) return false
+  const agents = ctx.agents.list()
+  const visited = new Set<string>()
+  let current: Agent | undefined = candidate
+  while (current !== undefined && !visited.has(current.id)) {
+    visited.add(current.id)
+    if (ctx.agents.isOwnedBy(current.id, ancestor)) return true
+    const parentSessionId = current.session?.header?.parentSession
+    if (parentSessionId === ancestor.id) return true
+    const currentId = current.id
+    current = agents.find(other =>
+      other !== current
+      && (ctx.agents.isOwnedBy(currentId, other)
+        || (parentSessionId !== undefined && other.id === parentSessionId)))
+  }
+  return false
+}
+
+/** Whether any live child or descendant agent of `agent` is actively running a turn. */
+function hasRunningChildAgent(ctx: Context, agent: Agent): boolean {
+  return ctx.agents.list().some(candidate =>
+    candidate.status === 'running' && isDescendantAgent(ctx, candidate, agent))
+}
+
 /** Install automatic same-session continuation and its race fences. */
 export function apply(ctx: Context): void {
   const states = new Map<Agent, DriverState>()
@@ -161,6 +187,8 @@ export function apply(ctx: Context): void {
       return
     }
 
+    if (hasRunningChildAgent(ctx, agent)) return
+
     const goal = currentGoal(state)
     if (goal === undefined || goal.phase !== 'active' || goal.activation !== 'armed') return
     if (goal.roundsStarted >= goal.maxGoalRounds) {
@@ -248,7 +276,14 @@ export function apply(ctx: Context): void {
       disarm(state)
     })
 
-    ctx.on('agent/disposed', ({ agent }) => { states.delete(agent) })
+    ctx.on('agent/disposed', ({ agent }) => {
+      states.delete(agent)
+      for (const candidate of states.values()) {
+        if (candidate.agent !== agent && candidate.agent.status === 'idle') {
+          requestDrive(candidate)
+        }
+      }
+    })
     ctx.on('agent/created', ({ agent }) => {
       const state = stateFor(agent)
       state.attempt = undefined
@@ -277,6 +312,11 @@ export function apply(ctx: Context): void {
           }
         }
         requestDrive(state)
+        for (const candidate of states.values()) {
+          if (candidate.agent !== agent && candidate.agent.status === 'idle') {
+            requestDrive(candidate)
+          }
+        }
       }
     })
     ctx.on('goal/changed', ({ agent, change }) => {

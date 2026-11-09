@@ -83,13 +83,32 @@ function hasDirectHumanInput(ctx: Context, execution: GoalToolExecution): boolea
     event.type === 'user/message' && event.data.source.kind === 'user')
 }
 
-/** Whether this turn is the current goal's exact admitted round. */
+/** Whether this turn is the current goal's exact admitted round (or the round that just hit round-limit). */
 function isMatchingGoalRound(execution: GoalToolExecution, goal: GoalView): boolean {
   return someOpenTurnEvent(execution, event => event.type === 'user/message'
     && event.data.source.kind === 'goal'
     && event.data.source.goalId === goal.id
-    && event.data.source.revision === goal.revision
+    && (event.data.source.revision === goal.revision
+      || (goal.phase === 'blocked'
+        && goal.blockedReason?.code === 'round-limit'
+        && event.data.source.revision === goal.revision - 1))
     && event.data.source.round === goal.roundsStarted)
+}
+
+/**
+ * Whether this root-agent turn was triggered by a subagent settlement or message
+ * while the current goal is active or blocked by round-limit.
+ */
+function isSubagentContinuationTurn(ctx: Context, execution: GoalToolExecution, goal: GoalView): boolean {
+  if (!ctx.agents.roots().includes(execution.agent)) return false
+  if (goal.phase !== 'active' && !(goal.phase === 'blocked' && goal.blockedReason?.code === 'round-limit')) {
+    return false
+  }
+  return someOpenTurnEvent(execution, (event) => {
+    if (event.type !== 'user/message') return false
+    const kind: string = event.data.source.kind
+    return kind === 'subagent-settled' || kind === 'agent-message'
+  })
 }
 
 /**
@@ -103,7 +122,8 @@ export function requireDirectHuman(ctx: Context, execution: GoalToolExecution): 
 }
 
 /**
- * Resolve completion authority from either direct human input or the exact goal round.
+ * Resolve completion authority from either direct human input, the exact goal round,
+ * or a root-agent subagent continuation turn for an active / round-limit goal.
  * @param ctx - Context carrying live agents and goal state.
  * @param execution - Authenticated current tool execution.
  * @returns The direct-human or exact-goal-round authority grant.
@@ -111,7 +131,8 @@ export function requireDirectHuman(ctx: Context, execution: GoalToolExecution): 
 export function completionAuthority(ctx: Context, execution: GoalToolExecution): GoalToolAuthority {
   if (hasDirectHumanInput(ctx, execution)) return { kind: 'direct-human' }
   const goal = ctx.goals.get(execution.agent)
-  if (goal !== undefined && isMatchingGoalRound(execution, goal)) {
+  if (goal !== undefined
+    && (isMatchingGoalRound(execution, goal) || isSubagentContinuationTurn(ctx, execution, goal))) {
     return { kind: 'goal-round', goal }
   }
   return reject('complete and blocked require a direct human turn or the current goal round')

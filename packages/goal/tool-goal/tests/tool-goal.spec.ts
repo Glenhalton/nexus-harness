@@ -25,6 +25,7 @@ import { createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
+    'subagent-settled': { kind: 'subagent-settled'; senderSessionId: string } & ContextFormed
   }
 }
 
@@ -659,5 +660,48 @@ describe('goal tool state transitions', () => {
     })
     expect(blocked.concludesTurn).toBeUndefined()
     expect(blocked.additionalContexts).toBeUndefined()
+  })
+
+  it('allows completing a round-limit-blocked goal from a root subagent-settled continuation turn with truthful wrap-up', async () => {
+    const { ctx, root } = await harness()
+    const humanTurn = openTurn(root, { kind: 'user' })
+    const created = ctx.goals.create(root.agent, { objective: 'finish via subagent', maxGoalRounds: 1 })
+    closeTurn(root, humanTurn)
+
+    const goalTurn = openTurn(root, { kind: 'goal', goalId: created.id, revision: created.revision, round: 1 })
+    closeTurn(root, goalTurn)
+
+    // Simulate the driver auto-blocking at round-limit while a final subagent was finishing
+    const blockedByLimit = ctx.goals.block(root.agent, { id: GoalId(created.id), revision: created.revision }, {
+      code: 'round-limit',
+      message: 'Goal reached its configured limit of 1 rounds.',
+    })
+    expect(blockedByLimit.phase).toBe('blocked')
+
+    // Subagent settles and wakes the root agent
+    openTurn(root, {
+      kind: 'subagent-settled',
+      form: 'notice',
+      summary: 'Background subagent finished.',
+      senderSessionId: 'child-1',
+    })
+    const completed = await execute(ctx, 'update_goal', {
+      goal_id: blockedByLimit.id,
+      revision: blockedByLimit.revision,
+      action: 'complete',
+    }, root.agent)
+
+    expect(resultGoal(completed)).toMatchObject({
+      id: created.id,
+      phase: 'complete',
+      revision: 3,
+    })
+    const contexts = completed.additionalContexts ?? []
+    expect(contexts).toHaveLength(1)
+    const block = contexts[0]?.content[0]
+    if (block?.type !== 'text') throw new Error('expected one text wrap-up block')
+    expect(block.text).toContain('<goal_complete>')
+    expect(block.text).toContain('Goal State (complete vs blocked)')
+    expect(block.text).toContain('Verified vs. Not Verified')
   })
 })

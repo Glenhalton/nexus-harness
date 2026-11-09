@@ -1122,4 +1122,56 @@ describe('same-session goal driving', () => {
 
     expect(test.ctx.agents.get(handle.agent.id)).toBeUndefined()
   })
+
+  it('suspends automatic goal-round firing while a child agent is running and resumes once it finishes', async () => {
+    const test = await harness([
+      textResponse('parent round 1'),
+      'hang',
+      textResponse('parent round 2'),
+    ])
+    const childHandle = await test.ctx.agents.create({
+      sessionId: SessionId('goal-child-agent'),
+      parentAgent: test.agent,
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+
+    // Start parent round 1; when parent round 1 completes, start a turn on the child agent
+    test.ctx.on('session/event', (session, event) => {
+      if (session === test.agent.session && event.type === 'user/message' && event.data.source.kind === 'goal' && event.data.source.round === 1) {
+        childHandle.agent.followup(createUserMessage({
+          content: [{ type: 'text', text: 'child background work' }],
+          source: { kind: 'user' },
+        }))
+      }
+    })
+
+    test.ctx.goals.create(test.agent, { objective: 'wait for running child', maxGoalRounds: 2 })
+    await waitForRequests(test.adapter, 2)
+    await test.agent.whenIdle()
+    await new Promise<void>((resolve) => { setImmediate(resolve) })
+
+    // Parent finished round 1 and is idle, while child is still running ('hang').
+    // Round 2 must NOT fire while child is running.
+    expect(test.agent.status).toBe('idle')
+    expect(childHandle.agent.status).toBe('running')
+    expect(test.ctx.goals.get(test.agent)).toMatchObject({
+      phase: 'active',
+      roundsStarted: 1,
+      activation: 'armed',
+    })
+    expect(test.adapter.requests).toHaveLength(2)
+
+    // Once the child finishes and becomes idle, the parent's round 2 fires automatically.
+    childHandle.agent.cancel({ kind: 'parent' })
+    await childHandle.agent.whenIdle()
+
+    const final = await waitForGoal(test.ctx, test.agent, goal => goal?.phase === 'blocked')
+    expect(final).toMatchObject({
+      phase: 'blocked',
+      roundsStarted: 2,
+      blockedReason: { code: 'round-limit' },
+    })
+    expect(test.adapter.requests).toHaveLength(3)
+    await childHandle.dispose()
+  })
 })

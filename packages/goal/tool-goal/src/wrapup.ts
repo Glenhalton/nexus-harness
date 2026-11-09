@@ -5,6 +5,10 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 const GROUNDING =
   'Report only what earlier rounds and tool results in this session actually establish; '
   + 'when a detail is not in the session, say so instead of inventing it. '
+  + 'Lead with the exact Goal State (complete vs blocked) and Plan State, and include a '
+  + '"Verified vs. Not Verified" summary distinguishing static/unit checks (typecheck, mocked '
+  + 'tests, build) from unexecuted runtime checks (dev server boot, DB migrations, UI route '
+  + 'render, live provider calls, deployment). '
 
 /**
  * Render the closing-message instruction injected after an autonomous goal
