@@ -130,4 +130,9 @@ describe('nexus-brain-context', () => {
     const parsed = JSON.parse(body) as { truncated?: boolean }
     expect(typeof parsed.truncated).toBe('boolean')
   })
+
+  it('refuses to hijack an ancestor .nexus/ when projectRoot is a nested subdirectory without .nexus/', () => {
+    const nestedChild = resolve(FIXTURE_ROOT, 'nested-child-without-brain')
+    expect(() => NexusBrainContext.apply(new Context(), { projectRoot: nestedChild })).toThrow(/No \.nexus\/ directory found/)
+  })
 })

@@ -439,6 +439,74 @@ describe('FileSystemSkillProvider', () => {
     }
   })
 
+  it('supports NEXUS SKILL_SPEC v2 frontmatter (skill field, derived description, and invocation string)', async () => {
+    const home = await tempDir('skill-nexus-v2')
+    const root = join(home, '.dsh/skills')
+    await mkdir(root, { recursive: true })
+    await writeFile(join(root, 'grilling.md'), [
+      '---',
+      'skill: grilling',
+      'version: 1.1.0',
+      'framework: shared',
+      'category: procedure',
+      'invocation: model',
+      '---',
+      '',
+      '# Skill: Grilling & Alignment Interview (Shared)',
+      '',
+      'Run the interview loop before coding.',
+    ].join('\n'))
+    await writeFile(join(root, 'user-proc.md'), [
+      '---',
+      'skill: user-proc',
+      'title: Explicit User Procedure Title',
+      'invocation: user',
+      '---',
+      '',
+      'Body prose.',
+    ].join('\n'))
+    await writeFile(join(root, 'auto-prose.md'), [
+      '---',
+      'skill: auto-prose',
+      'invocation: auto',
+      '---',
+      '',
+      '<!-- comment ignored -->',
+      'First prose line becomes description.',
+    ].join('\n'))
+    await writeFile(join(root, 'empty-heading.md'), [
+      '---',
+      'skill: empty-heading',
+      '---',
+      '',
+      '#   ',
+    ].join('\n'))
+
+    const ctx = await setupLocal(home)
+    const listed = await ctx.skills.list()
+    expect(listed.map(skill => skill.name)).toEqual([
+      'auto-prose',
+      'empty-heading',
+      'grilling',
+      'user-proc',
+    ])
+
+    const grilling = await ctx.skills.get('grilling')
+    expect(grilling?.description).toBe('Grilling & Alignment Interview (Shared)')
+    expect(grilling?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
+
+    const userProc = await ctx.skills.get('user-proc')
+    expect(userProc?.description).toBe('Explicit User Procedure Title')
+    expect(userProc?.invocation).toEqual({ modelInvocable: false, userInvocable: true })
+
+    const autoProse = await ctx.skills.get('auto-prose')
+    expect(autoProse?.description).toBe('First prose line becomes description.')
+    expect(autoProse?.invocation).toEqual({ modelInvocable: true, userInvocable: true })
+
+    const emptyHeading = await ctx.skills.get('empty-heading')
+    expect(emptyHeading?.description).toBe('empty-heading')
+  })
+
   it('rejects legacy and invalid invocation frontmatter without hiding valid siblings', async () => {
     const home = await tempDir('skill-invalid-invocation')
     const root = join(home, '.dsh/skills')

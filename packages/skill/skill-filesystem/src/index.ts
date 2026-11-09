@@ -835,8 +835,10 @@ async function parseSkillFile(path: string, ctx: Context, signal?: AbortSignal, 
     ctx.logger.warn(`skill file ${path} ignored: missing YAML frontmatter`)
     return undefined
   }
-  const name = stringField(parsed.data, 'name')
+  const skillField = stringField(parsed.data, 'skill')
+  const name = stringField(parsed.data, 'name') ?? skillField
   const description = stringField(parsed.data, 'description')
+    ?? (skillField !== undefined ? deriveSkillDescription(parsed.data, parsed.body) : undefined)
   if (name === undefined || description === undefined) {
     ctx.logger.warn(`skill file ${path} ignored: frontmatter requires name and description`)
     return undefined
@@ -1017,6 +1019,22 @@ function stringField(data: Record<string, unknown>, key: string): string | undef
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
+function deriveSkillDescription(data: Record<string, unknown>, body: string): string | undefined {
+  const title = stringField(data, 'title')
+  if (title !== undefined) return title
+  for (const rawLine of body.split('\n')) {
+    const line = rawLine.trim()
+    if (line.length === 0 || line.startsWith('<!--')) continue
+    if (line.startsWith('#')) {
+      const heading = line.replace(/^#+\s*/, '').replace(/^Skill:\s*/i, '').trim()
+      if (heading.length > 0) return heading
+      continue
+    }
+    return line
+  }
+  return stringField(data, 'skill')
+}
+
 function optionalString(data: Record<string, unknown>, key: string): { [K in typeof key]?: string } {
   const value = data[key]
   return typeof value === 'string' && value.length > 0 ? { [key]: value } : {}
@@ -1028,8 +1046,10 @@ function parseInvocationPolicy(data: Record<string, unknown>): SkillInvocationPo
   rejectLegacyInvocationKey(data, 'userInvocable', 'user-invocable')
   const disableModelInvocation = frontmatterBoolean(data, 'disable-model-invocation')
   const userInvocable = frontmatterBoolean(data, 'user-invocable')
+  const invocationField = typeof data.invocation === 'string' ? data.invocation.trim().toLowerCase() : undefined
+  const defaultModelInvocable = invocationField === 'user' ? false : true
   return {
-    modelInvocable: disableModelInvocation !== true,
+    modelInvocable: disableModelInvocation !== undefined ? !disableModelInvocation : defaultModelInvocable,
     userInvocable: userInvocable !== false,
   }
 }

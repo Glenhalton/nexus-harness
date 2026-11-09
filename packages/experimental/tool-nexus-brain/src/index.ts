@@ -12,10 +12,13 @@
  * @module @deepseek-ai/dsh-experimental-tool-nexus-brain
  */
 
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import * as cliMcp from '@nexus-framework/cli/mcp'
 import {
   addKnowledgeEntryTool,
   brainLogTool,
@@ -31,6 +34,7 @@ import {
   listAgentsTool,
   listPlansTool,
   listSkillsTool,
+  McpToolError,
   planNoteTool,
   planTickTool,
   planVerifyTool,
@@ -39,6 +43,7 @@ import {
   queryKnowledgeTool,
   resolveBrainContext,
   wakeTool,
+  type BrainContext,
 } from '@nexus-framework/cli/mcp'
 
 export const name = 'tool-nexus-brain'
@@ -60,8 +65,298 @@ export const Config: z<Config> = z.object({
   projectRoot: z.string().required(),
 })
 
+type BoundedResolver = (startDir?: string, options?: { stopAtDir?: string }) => BrainContext
+
+interface PlanCreateArgs {
+  title: string
+  type?: 'feature' | 'bug' | 'refactor' | 'spike' | 'chore'
+  major?: boolean
+  owner?: string
+  phase?: string
+  estimate?: string
+  start?: boolean
+}
+
+interface PlanStartArgs {
+  id: string
+}
+
+interface PlanDoneArgs {
+  id?: string
+  note?: string
+}
+
+interface PlanRecordAlignmentArgs {
+  id?: string
+  ask: string
+  resolved: string[]
+  outOfScope?: string[]
+  mode?: 'interactive' | 'autopilot' | 'recovered'
+}
+
+interface ExtendedCliMcp {
+  planCreateTool?: (ctx: BrainContext, input: PlanCreateArgs) => Promise<unknown>
+  planStartTool?: (ctx: BrainContext, input: PlanStartArgs) => Promise<unknown>
+  planDoneTool?: (ctx: BrainContext, input: PlanDoneArgs) => Promise<unknown>
+  planRecordAlignmentTool?: (ctx: BrainContext, input: PlanRecordAlignmentArgs) => Promise<unknown>
+}
+
+const extendedMcp = cliMcp as unknown as ExtendedCliMcp
+
+function resolveBoundedBrainContext(projectRoot: string): BrainContext {
+  const targetRoot = resolve(projectRoot)
+  const brainCtx = (resolveBrainContext as BoundedResolver)(targetRoot, { stopAtDir: targetRoot })
+  if (resolve(brainCtx.projectRoot) !== targetRoot) {
+    throw new McpToolError(
+      `No .nexus/ directory found at ${targetRoot}. Run \`nexus init\` or \`nexus adopt\` first.`,
+    )
+  }
+  return brainCtx
+}
+
+function toPlanSlug(title: string): string {
+  return title
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+async function readSingleActivePlanId(plansDir: string): Promise<string | undefined> {
+  try {
+    const raw = JSON.parse(await readFile(join(plansDir, '_active.json'), 'utf8')) as { active?: unknown }
+    if (Array.isArray(raw.active) && raw.active.length === 1 && typeof raw.active[0] === 'string') {
+      return raw.active[0]
+    }
+  } catch {
+    // ignore missing or malformed _active.json
+  }
+  return undefined
+}
+
+async function resolvePlanIdOrActive(brainCtx: BrainContext, requestedId?: string): Promise<string> {
+  const trimmed = requestedId?.trim()
+  if (trimmed) {
+    try {
+      await readFile(join(brainCtx.plansDir, `${trimmed}.md`), 'utf8')
+      return trimmed
+    } catch {
+      // Fall back to single active plan if available
+    }
+  }
+  const activeId = await readSingleActivePlanId(brainCtx.plansDir)
+  if (activeId) return activeId
+  if (trimmed) throw new McpToolError(`Plan not found: .nexus/plans/${trimmed}.md`)
+  throw new McpToolError('No plan id provided and no single active plan found.')
+}
+
+async function fallbackPlanCreate(brainCtx: BrainContext, input: PlanCreateArgs): Promise<Record<string, unknown>> {
+  const id = toPlanSlug(input.title)
+  if (!id) throw new McpToolError('Plan title must produce a valid non-empty slug.')
+  await mkdir(brainCtx.plansDir, { recursive: true })
+  const planFile = join(brainCtx.plansDir, `${id}.md`)
+  const today = new Date().toISOString().split('T')[0] ?? ''
+  const planType = input.type ?? 'feature'
+  const major = planType === 'bug' && input.major === true
+  const gated = planType === 'feature' || planType === 'refactor' || planType === 'spike' || major
+  const status = input.start ? 'in_progress' : 'draft'
+  const lines = [
+    '---',
+    'nexus_plan: true',
+    `id: "${id}"`,
+    `title: "${input.title.replaceAll('"', '\\"')}"`,
+    `status: "${status}"`,
+    `created: "${today}"`,
+    `updated: "${today}"`,
+    `owner: "${input.owner ?? 'unassigned'}"`,
+    `source: "manual:${planType}"`,
+    `type: "${planType}"`,
+    ...(major ? ['major: true'] : []),
+    'parent: null',
+    `estimate: "${input.estimate ?? '2d'}"`,
+    `phase: "${input.phase ?? 'feature-delivery'}"`,
+    `tags: ["${planType}"]`,
+    '---',
+    '',
+    '## Goal',
+    `Describe the desired outcome for "${input.title}".`,
+    '',
+    '## Why',
+    'Explain why this work matters now.',
+    '',
+    ...(gated
+      ? [
+        '## Grilling',
+        '<!-- nexus:grilling-pending — run the `grilling` skill, then replace this block. -->',
+        '',
+        '**Ask:** (one-sentence restatement of what is being built, confirmed by the human)',
+        '',
+        '**Resolved**',
+        '- (branch — decision, and why the alternative was rejected)',
+        '',
+        '**Out of scope**',
+        '- (what was explicitly ruled out, so it is not re-litigated later)',
+        '',
+      ]
+      : []),
+    '## Acceptance Criteria',
+    '- [ ] Criterion 1',
+    '',
+    '## Steps',
+    '- [ ] 1. Step 1',
+    '- [ ] 2. Step 2',
+    '',
+    '## Notes',
+    '- (none yet)',
+    '',
+    '## Evidence',
+    '- (to be filled)',
+    '',
+  ]
+  await writeFile(planFile, lines.join('\n'), 'utf8')
+  if (input.start) {
+    await writeFile(
+      join(brainCtx.plansDir, '_active.json'),
+      JSON.stringify({ active: [id], set_at: new Date().toISOString(), by: 'nexus_plan_create' }, null, 2),
+      'utf8',
+    )
+  }
+  return { id, path: `.nexus/plans/${id}.md`, status, type: planType, gated, active: Boolean(input.start) }
+}
+
+async function fallbackPlanStart(brainCtx: BrainContext, input: PlanStartArgs): Promise<Record<string, unknown>> {
+  const id = await resolvePlanIdOrActive(brainCtx, input.id)
+  const planFile = join(brainCtx.plansDir, `${id}.md`)
+  const raw = await readFile(planFile, 'utf8')
+  const updated = raw.replace(/^status:\s*".*"$/m, 'status: "in_progress"')
+  await writeFile(planFile, updated, 'utf8')
+  await writeFile(
+    join(brainCtx.plansDir, '_active.json'),
+    JSON.stringify({ active: [id], set_at: new Date().toISOString(), by: 'nexus_plan_start' }, null, 2),
+    'utf8',
+  )
+  const gated = /^type:\s*"(feature|refactor|spike)"$/m.test(updated) || /^major:\s*true$/m.test(updated)
+  const gateSatisfied = !gated || (updated.includes('## Grilling') && !updated.includes('nexus:grilling-pending'))
+  return { id, status: 'in_progress', active: true, gated, gateSatisfied }
+}
+
+async function fallbackPlanRecordAlignment(
+  brainCtx: BrainContext,
+  input: PlanRecordAlignmentArgs,
+): Promise<Record<string, unknown>> {
+  const id = await resolvePlanIdOrActive(brainCtx, input.id)
+  const planFile = join(brainCtx.plansDir, `${id}.md`)
+  const raw = await readFile(planFile, 'utf8')
+  const mode = input.mode ?? 'interactive'
+  const outOfScope = input.outOfScope && input.outOfScope.length > 0 ? input.outOfScope : ['None specified']
+  const section = [
+    '## Grilling',
+    `**Mode:** ${mode}`,
+    '',
+    `**Ask:** ${input.ask.trim()}`,
+    '',
+    '**Resolved**',
+    ...input.resolved.map(item => `- ${item.replace(/^[-*]\s*/, '')}`),
+    '',
+    '**Out of scope**',
+    ...outOfScope.map(item => `- ${item.replace(/^[-*]\s*/, '')}`),
+    '',
+  ].join('\n')
+  const updated = raw.includes('## Grilling')
+    ? raw.replace(/## Grilling[\s\S]*?(?=\n## |\s*$)/, `${section}\n`)
+    : `${raw.trimEnd()}\n\n${section}\n`
+  await writeFile(planFile, updated, 'utf8')
+  return { id, recorded: true, mode, satisfied: true }
+}
+
+async function fallbackPlanDone(brainCtx: BrainContext, input: PlanDoneArgs): Promise<Record<string, unknown>> {
+  const id = await resolvePlanIdOrActive(brainCtx, input.id)
+  const planFile = join(brainCtx.plansDir, `${id}.md`)
+  const raw = await readFile(planFile, 'utf8')
+  let updated = raw.replace(/^status:\s*".*"$/m, 'status: "done"')
+  if (input.note) {
+    updated = `${updated.trimEnd()}\n- ${new Date().toISOString()} — ${input.note}\n`
+  }
+  await writeFile(planFile, updated, 'utf8')
+  try {
+    const activePath = join(brainCtx.plansDir, '_active.json')
+    const activeData = JSON.parse(await readFile(activePath, 'utf8')) as { active?: string[] }
+    const remaining = (activeData.active ?? []).filter(entry => entry !== id)
+    await writeFile(
+      activePath,
+      JSON.stringify({ ...activeData, active: remaining, set_at: new Date().toISOString() }, null, 2),
+      'utf8',
+    )
+  } catch {
+    // ignore missing _active.json
+  }
+  const waived = /\bWAIVER:/i.test(updated) || updated.includes('"waiver"')
+  const verified = updated.includes('"exit": 0') || waived
+  return { id, status: 'done', verified, waived }
+}
+
+interface BrainLogArgs {
+  message: string
+  status?: 'completed' | 'in-progress' | 'blocked' | 'failed'
+  scope?: string
+  date?: string
+}
+
+async function fallbackBrainLog(brainCtx: BrainContext, input: BrainLogArgs): Promise<{ appended: true; entry: string }> {
+  const statusIcons: Record<string, string> = {
+    completed: '✅',
+    'in-progress': '⏳',
+    blocked: '🛑',
+    failed: '✖',
+  }
+  const statusIcon = statusIcons[input.status ?? 'completed'] ?? '❔'
+  const date = input.date ?? (new Date().toISOString().split('T')[0] ?? '')
+  const entry = `- ${date} — ${statusIcon} ${input.message}`
+  const indexPath = join(brainCtx.docsDir, 'index.md')
+  const content = await readFile(indexPath, 'utf8')
+  const lines = content.split('\n')
+  const headingRe = /^## (?:.+)?Progress Log/i
+  const boundaryRe = /^#{1,2}\s/
+  let headingIndex = -1
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (headingRe.test(lines[i] ?? '')) {
+      headingIndex = i
+      break
+    }
+  }
+  if (headingIndex === -1) {
+    throw new McpToolError('No "Progress Log" section found in docs/index.md.')
+  }
+  const bodyStart = headingIndex + 1
+  let sectionEnd = lines.length
+  for (let i = bodyStart; i < lines.length; i++) {
+    if (boundaryRe.test(lines[i] ?? '')) {
+      sectionEnd = i
+      break
+    }
+  }
+  let insertionPoint = sectionEnd
+  for (let i = sectionEnd - 1; i >= bodyStart; i--) {
+    if ((lines[i] ?? '').trim() !== '') {
+      insertionPoint = i + 1
+      break
+    } else if (i === bodyStart) {
+      insertionPoint = bodyStart
+    }
+  }
+  const rebuilt = [
+    ...lines.slice(0, insertionPoint),
+    entry,
+    ...((lines[insertionPoint - 1] ?? '').trim() !== '' ? [''] : []),
+    ...lines.slice(insertionPoint),
+  ]
+  const nextContent = `${rebuilt.join('\n').trimEnd()}\n`
+  await writeFile(indexPath, nextContent, 'utf8')
+  return { appended: true, entry }
+}
+
 /**
- * Register the 16 `nexus_*` tools on `ctx.tools`.
+ * Register the 23 `nexus_*` tools on `ctx.tools`.
  *
  * The brain context is resolved once, at plugin load: a `projectRoot` with
  * no `.nexus/` directory throws synchronously here rather than on the first
@@ -70,7 +365,7 @@ export const Config: z<Config> = z.object({
  * @param config - the target NEXUS project's root.
  */
 export function apply(ctx: Context, config: Config): void {
-  const brainCtx = resolveBrainContext(config.projectRoot)
+  const brainCtx = resolveBoundedBrainContext(config.projectRoot)
   const asJson = (_args: unknown, value: unknown): [{ type: 'text'; text: string }] => [{
     type: 'text',
     text: JSON.stringify(value, null, 2),
@@ -257,23 +552,122 @@ export function apply(ctx: Context, config: Config): void {
   }))
 
   ctx.tools.register(defineTool({
+    name: 'nexus_plan_create',
+    description: 'Create a new durable NEXUS plan in .nexus/plans/ from the canonical template, optionally starting it.',
+    parameters: {
+      title: { type: 'string', required: true, description: 'Human-readable plan title.' },
+      type: {
+        type: 'string',
+        enum: ['feature', 'bug', 'refactor', 'spike', 'chore'],
+        description: 'Plan template type (default "feature").',
+      },
+      major: { type: 'boolean', description: 'Mark a bug plan as major — opts it into the alignment gate.' },
+      owner: { type: 'string', description: 'Plan owner (default "unassigned").' },
+      phase: { type: 'string', description: 'Phase label.' },
+      estimate: { type: 'string', description: 'Effort estimate, e.g. "2d".' },
+      start: { type: 'boolean', description: 'Immediately transition to in_progress and mark active.' },
+    },
+    output: { schema: { type: 'json' }, render: asJson },
+    presentCall: args => ({ card: 'generic', title: 'NEXUS: plan create', kind: 'other', rawInput: args }),
+    execute: (args: Record<string, unknown>) => {
+      const typed = args as unknown as PlanCreateArgs
+      const run = extendedMcp.planCreateTool
+        ? extendedMcp.planCreateTool(brainCtx, typed)
+        : fallbackPlanCreate(brainCtx, typed)
+      return run.then(toJson)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'nexus_plan_start',
+    description: 'Move a NEXUS plan to in_progress and mark it active in .nexus/plans/_active.json.',
+    parameters: {
+      id: { type: 'string', required: true, description: 'Plan id.' },
+    },
+    output: { schema: { type: 'json' }, render: asJson },
+    presentCall: args => ({ card: 'generic', title: 'NEXUS: plan start', kind: 'other', rawInput: args }),
+    execute: (args: Record<string, unknown>) => {
+      const typed = args as unknown as PlanStartArgs
+      const run = extendedMcp.planStartTool
+        ? extendedMcp.planStartTool(brainCtx, typed)
+        : fallbackPlanStart(brainCtx, typed)
+      return run.then(toJson)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'nexus_plan_record_alignment',
+    description: 'Write a structured ## Grilling alignment record into a NEXUS plan, satisfying the alignment gate.',
+    parameters: {
+      id: { type: 'string', description: 'Plan id (defaults to the single active plan when omitted).' },
+      ask: { type: 'string', required: true, description: 'Confirmed one-sentence summary of the ask.' },
+      resolved: {
+        type: 'array',
+        required: true,
+        items: { type: 'string' },
+        description: 'Resolved decision branches and rationale.',
+      },
+      outOfScope: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Explicitly ruled-out scope items.',
+      },
+      mode: {
+        type: 'string',
+        enum: ['interactive', 'autopilot', 'recovered'],
+        description: 'Alignment mode (default "interactive").',
+      },
+    },
+    output: { schema: { type: 'json' }, render: asJson },
+    presentCall: args => ({ card: 'generic', title: 'NEXUS: record alignment', kind: 'other', rawInput: args }),
+    execute: (args: Record<string, unknown>) => {
+      const typed = args as unknown as PlanRecordAlignmentArgs
+      const run = extendedMcp.planRecordAlignmentTool
+        ? extendedMcp.planRecordAlignmentTool(brainCtx, typed)
+        : fallbackPlanRecordAlignment(brainCtx, typed)
+      return run.then(toJson)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'nexus_plan_done',
+    description: 'Mark a NEXUS plan done, update active pointer, and append a completion entry to index.md.',
+    parameters: {
+      id: { type: 'string', description: 'Plan id (defaults to the single active plan when omitted).' },
+      note: { type: 'string', description: 'Optional completion summary appended to Evidence.' },
+    },
+    output: { schema: { type: 'json' }, render: asJson },
+    presentCall: args => ({ card: 'generic', title: 'NEXUS: plan done', kind: 'other', rawInput: args }),
+    execute: (args: Record<string, unknown>) => {
+      const typed = args as unknown as PlanDoneArgs
+      const run = extendedMcp.planDoneTool
+        ? extendedMcp.planDoneTool(brainCtx, typed)
+        : fallbackPlanDone(brainCtx, typed)
+      return run.then(toJson)
+    },
+  }))
+
+  ctx.tools.register(defineTool({
     name: 'nexus_plan_tick',
     description: 'Tick (check or reopen) one step of a NEXUS plan. Schema-validated — never hand-edit plan markdown.',
     parameters: {
-      id: { type: 'string', required: true },
+      id: { type: 'string', description: 'Plan id (defaults to the single active plan when omitted).' },
       step: { type: 'integer', required: true, description: '1-based step index as shown by nexus_get_active_plan.' },
       checked: { type: 'boolean', description: 'Set false to reopen a step. Default true.' },
     },
     output: { schema: { type: 'json' }, render: asJson },
     presentCall: args => ({ card: 'generic', title: 'NEXUS: plan tick', kind: 'other', rawInput: args }),
-    execute: args => planTickTool(brainCtx, args).then(toJson),
+    execute: async (args) => {
+      const id = await resolvePlanIdOrActive(brainCtx, args.id)
+      return toJson(await planTickTool(brainCtx, { ...args, id }))
+    },
   }))
 
   ctx.tools.register(defineTool({
     name: 'nexus_plan_note',
     description: 'Append a timestamped note to a NEXUS plan.',
     parameters: {
-      id: { type: 'string', required: true },
+      id: { type: 'string', description: 'Plan id (defaults to the single active plan when omitted).' },
       message: { type: 'string', required: true },
     },
     output: {
@@ -288,7 +682,10 @@ export function apply(ctx: Context, config: Config): void {
       render: (_args, value) => [{ type: 'text', text: `Noted: ${value.noted}` }],
     },
     presentCall: args => ({ card: 'generic', title: 'NEXUS: plan note', kind: 'other', rawInput: args }),
-    execute: args => planNoteTool(brainCtx, args),
+    execute: async (args) => {
+      const id = await resolvePlanIdOrActive(brainCtx, args.id)
+      return await planNoteTool(brainCtx, { ...args, id })
+    },
   }))
 
   ctx.tools.register(defineTool({
@@ -330,8 +727,13 @@ export function apply(ctx: Context, config: Config): void {
     },
     output: { schema: { type: 'json' }, render: asJson },
     presentCall: args => ({ card: 'generic', title: 'NEXUS: progress log', kind: 'other', rawInput: args }),
-    execute: (args: Record<string, unknown>) =>
-      brainLogTool(brainCtx, args as unknown as Parameters<typeof brainLogTool>[1]).then(toJson),
+    execute: async (args: Record<string, unknown>) => {
+      try {
+        return toJson(await brainLogTool(brainCtx, args as unknown as Parameters<typeof brainLogTool>[1]))
+      } catch {
+        return toJson(await fallbackBrainLog(brainCtx, args as unknown as BrainLogArgs))
+      }
+    },
   }))
 
   ctx.tools.register(defineTool({

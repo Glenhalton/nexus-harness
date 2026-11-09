@@ -7,6 +7,7 @@
  * @module @deepseek-ai/dsh-experimental-nexus-brain-context
  */
 
+import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
@@ -21,6 +22,7 @@ declare module '@deepseek-ai/dsh-llm' {
 
 import {
   getContextTool,
+  McpToolError,
   resolveBrainContext,
   type BrainContext,
   type ComposedContext,
@@ -99,6 +101,19 @@ function renderText(context: ComposedContext): string {
     + '\n</system-reminder>'
 }
 
+type BoundedResolver = (startDir?: string, options?: { stopAtDir?: string }) => BrainContext
+
+function resolveBoundedBrainContext(projectRoot: string): BrainContext {
+  const targetRoot = resolve(projectRoot)
+  const brainCtx = (resolveBrainContext as BoundedResolver)(targetRoot, { stopAtDir: targetRoot })
+  if (resolve(brainCtx.projectRoot) !== targetRoot) {
+    throw new McpToolError(
+      `No .nexus/ directory found at ${targetRoot}. Run \`nexus init\` or \`nexus adopt\` first.`,
+    )
+  }
+  return brainCtx
+}
+
 /**
  * Register a prepended pre-step listener for the lifetime of `ctx`.
  * @param ctx - plugin context; the listener is disposed with it.
@@ -107,7 +122,7 @@ function renderText(context: ComposedContext): string {
  * misconfiguration fails loud at load, per `tool-nexus-brain`'s convention.
  */
 export function apply(ctx: Context, config: Config): void {
-  const brainCtx: BrainContext = resolveBrainContext(config.projectRoot)
+  const brainCtx: BrainContext = resolveBoundedBrainContext(config.projectRoot)
 
   ctx.on('agent/pre-step', async (
     { agent, turn, step, signal },
