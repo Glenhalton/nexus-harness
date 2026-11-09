@@ -25,7 +25,6 @@ import { createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
-    'subagent-settled': { kind: 'subagent-settled'; senderSessionId: string } & ContextFormed
   }
 }
 
@@ -683,7 +682,7 @@ describe('goal tool state transitions', () => {
       kind: 'subagent-settled',
       form: 'notice',
       summary: 'Background subagent finished.',
-      senderSessionId: 'child-1',
+      senderSessionId: SessionId('child-1'),
     })
     const completed = await execute(ctx, 'update_goal', {
       goal_id: blockedByLimit.id,

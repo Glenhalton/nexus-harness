@@ -79,15 +79,17 @@ function isDescendantAgent(ctx: Context, candidate: Agent, ancestor: Agent): boo
   const visited = new Set<string>()
   let current: Agent | undefined = candidate
   while (current !== undefined && !visited.has(current.id)) {
-    visited.add(current.id)
-    if (ctx.agents.isOwnedBy(current.id, ancestor)) return true
-    const parentSessionId = current.session?.header?.parentSession
+    const node: Agent = current
+    visited.add(node.id)
+    if (ctx.agents.isOwnedBy(node.id, ancestor)) return true
+    const parentSessionId: Agent['id'] | undefined = node.session?.header?.parentSession
     if (parentSessionId === ancestor.id) return true
-    const currentId = current.id
-    current = agents.find(other =>
-      other !== current
+    const currentId: Agent['id'] = node.id
+    const nextParent: Agent | undefined = agents.find((other): boolean =>
+      other !== node
       && (ctx.agents.isOwnedBy(currentId, other)
         || (parentSessionId !== undefined && other.id === parentSessionId)))
+    current = nextParent
   }
   return false
 }

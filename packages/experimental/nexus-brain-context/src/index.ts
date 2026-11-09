@@ -160,9 +160,9 @@ export function apply(ctx: Context, config: Config): void {
     }
 
     if (isInteractiveTerminal) {
-      const planLabel = composed.activePlan?.id ?? 'none'
-      const skillCount = composed.matchingSkills?.length ?? 0
-      const knowledgeCount = composed.matchingKnowledge?.length ?? 0
+      const planLabel = composed.plan?.id ?? 'none'
+      const skillCount = composed.skills.length
+      const knowledgeCount = composed.knowledge.length
       process.stderr.write(
         `\x1b[36m▸ NEXUS Brain\x1b[0m Turn ${String(turn)} grounded \x1b[2m(plan: ${planLabel} · ${String(skillCount)} skill(s) · ${String(knowledgeCount)} knowledge hit(s))\x1b[0m\n`,
       )
