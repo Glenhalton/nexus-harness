@@ -123,6 +123,13 @@ function resolveBoundedBrainContext(projectRoot: string): BrainContext {
  */
 export function apply(ctx: Context, config: Config): void {
   const brainCtx: BrainContext = resolveBoundedBrainContext(config.projectRoot)
+  const isInteractiveTerminal = Boolean(process.stderr?.isTTY) && !process.env.VITEST
+
+  if (isInteractiveTerminal) {
+    process.stderr.write(
+      `\x1b[36m▸ NEXUS Brain\x1b[0m Ambient context & 23 in-process tools linked \x1b[2m(${brainCtx.projectRoot})\x1b[0m\n`,
+    )
+  }
 
   ctx.on('agent/pre-step', async (
     { agent, turn, step, signal },
@@ -150,6 +157,15 @@ export function apply(ctx: Context, config: Config): void {
       // never fail the turn. The tool-call path, if kept, surfaces the
       // same error loudly on an explicit call.
       return decision
+    }
+
+    if (isInteractiveTerminal) {
+      const planLabel = composed.activePlan?.id ?? 'none'
+      const skillCount = composed.matchingSkills?.length ?? 0
+      const knowledgeCount = composed.matchingKnowledge?.length ?? 0
+      process.stderr.write(
+        `\x1b[36m▸ NEXUS Brain\x1b[0m Turn ${String(turn)} grounded \x1b[2m(plan: ${planLabel} · ${String(skillCount)} skill(s) · ${String(knowledgeCount)} knowledge hit(s))\x1b[0m\n`,
+      )
     }
 
     const text = renderText(composed)
