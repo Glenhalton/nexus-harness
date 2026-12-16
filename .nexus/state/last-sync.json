@@ -1,10 +1,10 @@
 {
-  "capturedAt": "2026-12-16T14:20:48.895Z",
+  "capturedAt": "2026-12-16T14:44:15.565Z",
   "git": {
-    "branch": "master",
+    "branch": "feat/model-preferences",
     "isDirty": true,
-    "lastCommit": "3e533113e2 — fix(types): resolve tsconfig.host.json typecheck errors in goal-round-driver, tool-goal, and nexus-brain-context · Glenhalton · 5 weeks ago",
-    "aheadOfMain": 0
+    "lastCommit": "d3378fc778 — feat(models): add Settings → Config with Model Preferences and a searchable, grouped model picker · Glenhalton · 49 seconds ago",
+    "aheadOfMain": 1
   },
   "files": {
     "staleFolders": [

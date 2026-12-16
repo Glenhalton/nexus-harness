@@ -23,11 +23,11 @@ last_updated: "2026-12-16"
 <!-- NEXUS:VITAL_SIGNS:START — managed by `nexus sync` -->
 ## 🩺 Vital Signs (auto)
 
-_Last sync: 2026-12-16T14:20:48.895Z · branch `master` · 0 commits ahead of main · working tree dirty_
+_Last sync: 2026-12-16T14:44:15.565Z · branch `feat/model-preferences` · 1 commits ahead of main · working tree dirty_
 
 | Sensor | Reading |
 |--------|---------|
-| Last commit | 3e533113e2 — fix(types): resolve tsconfig.host.json typecheck errors in goal-round-driver, tool-goal, and nexus-brain-context · Glenhalton · 5 weeks ago |
+| Last commit | d3378fc778 — feat(models): add Settings → Config with Model Preferences and a searchable, grouped model picker · Glenhalton · 49 seconds ago |
 | Tests | not yet measured |
 | Coverage | not collected · M1 sensor adds `vitest --coverage` parsing |
 | Stale folders | src/commands never created · src/utils never created · src/generators never created · tests/e2e never created · tests/unit never created · tests/integration never created |
@@ -137,3 +137,5 @@ _Last sync: 2026-12-16T14:20:48.895Z · branch `master` · 0 commits ahead of ma
 - 2026-10-05 — ✅ Completed plan `desktop-app-rebrand-release-pipeline-and-nexus-on-path`: Desktop app rebrand, release pipeline, and nexus on PATH
 
 - 2026-10-05 — ✅ Completed plan `in-app-onboarding-for-non-technical-users`: In-app onboarding for non-technical users
+
+- 2026-12-16 — ✅ Completed plan `model-preferences-and-searchable-model-picker`: Model preferences and searchable model picker

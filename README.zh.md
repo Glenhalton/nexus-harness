@@ -45,6 +45,7 @@ Nexus Harness 是 [NEXUS Framework](https://nexus.glenhalton.com) 的执行框�
 
 [更新日志](CHANGELOG.md)按版本记录了这些变更。
 
+<a id="run"></a>
 ## 运行
 
 请先阅读[安全须知](SAFETY.zh.md)。智能体可以在你提供的文件夹中运行 shell 命令并编辑文件。
@@ -70,6 +71,7 @@ nexus-harness web
 
 使用 `--port` 选择端口，使用 `--no-open` 不打开浏览器。[包的 README](apps/nexus-harness/README.zh.md) 介绍了它安装的命令。
 
+<a id="run-from-source"></a>
 ### 从源码运行
 
 ```sh

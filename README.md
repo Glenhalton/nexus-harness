@@ -45,6 +45,7 @@ It is built on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harnes
 
 The [changelog](CHANGELOG.md) records these changes release by release.
 
+<a id="run"></a>
 ## Run
 
 Review the [safety notice](SAFETY.md) first. The agent can run shell commands and edit files in the folders you give it.
@@ -70,6 +71,7 @@ nexus-harness web
 
 Pass `--port` to choose a port and `--no-open` to keep the browser closed. The [package README](apps/nexus-harness/README.md) covers the commands it installs.
 
+<a id="run-from-source"></a>
 ### From source
 
 ```sh

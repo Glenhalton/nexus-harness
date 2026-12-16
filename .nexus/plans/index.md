@@ -14,7 +14,7 @@ generated_at: "2026-12-16"
 
 | ID | Title | Status | Owner | Updated | Phase |
 |----|-------|--------|-------|---------|-------|
-| [`model-preferences-and-searchable-model-picker`](./model-preferences-and-searchable-model-picker.md) | Model preferences and searchable model picker | 🟢 in_progress | unassigned | 2026-12-16 | feature-delivery |
+| — | (none) | — | — | — | — |
 
 ## Approved
 
@@ -39,6 +39,7 @@ generated_at: "2026-12-16"
 
 | ID | Title | Status | Owner | Updated | Phase |
 |----|-------|--------|-------|---------|-------|
+| [`model-preferences-and-searchable-model-picker`](./model-preferences-and-searchable-model-picker.md) | Model preferences and searchable model picker | ✅ done | unassigned | 2026-12-16 | feature-delivery |
 | [`desktop-app-rebrand-release-pipeline-and-nexus-on-path`](./desktop-app-rebrand-release-pipeline-and-nexus-on-path.md) | Desktop app rebrand, release pipeline, and nexus on PATH | ✅ done | nexus-implementer | 2026-10-05 | feature-delivery |
 | [`in-app-onboarding-for-non-technical-users`](./in-app-onboarding-for-non-technical-users.md) | In-app onboarding for non-technical users | ✅ done | nexus-implementer | 2026-10-05 | feature-delivery |
 | [`slim-the-npm-harness-package-and-expose-nexus-bin`](./slim-the-npm-harness-package-and-expose-nexus-bin.md) | Slim the npm harness package and expose nexus bin | ✅ done | nexus-implementer | 2026-10-05 | refactor |

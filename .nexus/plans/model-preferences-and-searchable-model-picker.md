@@ -2,7 +2,7 @@
 nexus_plan: true
 id: "model-preferences-and-searchable-model-picker"
 title: "Model preferences and searchable model picker"
-status: "in_progress"
+status: "done"
 created: "2026-12-16"
 updated: "2026-12-16"
 owner: "unassigned"
