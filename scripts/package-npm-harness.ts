@@ -405,6 +405,7 @@ export function buildHarnessManifest(input: HarnessManifestInput): Record<string
  * Node process) with `process.argv[1]` at the real entry so code that re-derives it keeps working.
  */
 export const HARNESS_LAUNCHER_SOURCE = `#!/usr/bin/env node
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -414,6 +415,14 @@ try {
   ensureNexusCommand({ harnessRoot: packageRoot });
 } catch {
   // Providing nexus is best effort; the harness itself must always start.
+}
+// A bare version flag reports this package's version. The bundled runtime keeps its own
+// upstream version, which plugin compatibility checks rely on, so it is not changed.
+const cliArgs = process.argv.slice(2);
+if (cliArgs.length === 1 && ['--version', '-V', '-v'].includes(cliArgs[0])) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8'));
+  process.stdout.write(String(manifest.version) + '\\n');
+  process.exit(0);
 }
 if (process.stderr?.isTTY && !process.env.VITEST && !process.env.NEXUS_PROJECT_ROOT) {
   const rawArgs = process.argv.slice(2);

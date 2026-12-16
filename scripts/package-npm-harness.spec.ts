@@ -254,6 +254,23 @@ describe('launchers', () => {
     expect(output.args).toEqual(['web', '--no-open'])
   })
 
+  it('answers a bare version flag with the harness package version, not the runtime version', () => {
+    const root = fixture()
+    writeLaunchers(root)
+    write(
+      join(root, 'runtime', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'),
+      'export async function runCli(){console.log("runtime")}\n',
+    )
+    for (const flag of ['--version', '-V', '-v']) {
+      const result = spawnSync(process.execPath, [join(root, 'bin', 'nexus-harness.js'), flag], { encoding: 'utf8', env: { ...isolatedEnv, PATH: '' } })
+      expect(result.status).toBe(0)
+      expect(result.stdout).toBe('1.1.0\n')
+    }
+    // A version flag that is not the only argument still reaches the runtime CLI.
+    const forwarded = spawnSync(process.execPath, [join(root, 'bin', 'nexus-harness.js'), 'plugin', '--version'], { encoding: 'utf8', env: { ...isolatedEnv, PATH: '' } })
+    expect(forwarded.stdout).toBe('runtime\n')
+  })
+
   it('forwards nexus to the bundled @nexus-framework/cli bin with the delegation guard set', () => {
     const root = fixture()
     writeLaunchers(root)

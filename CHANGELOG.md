@@ -5,6 +5,12 @@ All notable changes to Nexus Harness will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-16
+
+### 🔧 Fixes
+
+- **`--version` reports the harness version**: `nexus-harness --version` (and `nexus-code`, `harness`, `dsh`, with `-V`/`-v`) now prints the `@nexus-framework/harness` package version instead of the bundled upstream runtime version (`0.1.7-rc.1`). The runtime's own version is unchanged because plugin compatibility checks depend on it.
+
 ## [1.2.0] - 2026-12-16
 
 ### 🧭 Model Preferences & Searchable Model Picker
