@@ -78,6 +78,9 @@
       "path": "../../boot/plugin-manager"
     },
     {
+      "path": "../../host/model-preferences"
+    },
+    {
       "path": "../../host/plugin-inventory"
     },
     {

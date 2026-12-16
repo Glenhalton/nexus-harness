@@ -65,6 +65,17 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      */
     'settings.plugins.tab': { kind: 'list'; scope: 'root'; owner: SettingsPluginsTabOwnerProps }
     /**
+     * One collapsible tab inside the Config settings section. The section
+     * owner renders each entry's localized `label` as an accordion header,
+     * mounts the entry once with `view: 'summary'` for the header's one-line
+     * description, and again with `view: 'page'` inside the tab's region once
+     * the tab is first opened. Options: `id` (tab key), `order` (tab order;
+     * the first tab starts open), and `label`. Declared at runtime by the
+     * feature that owns the Config section; the type lives here so tab
+     * contributors depend only on the settings domain base.
+     */
+    'settings.config.tab': { kind: 'list'; scope: 'root'; owner: SettingsConfigTabOwnerProps }
+    /**
      * Root-scoped onboarding steps contributed by settings features. The
      * shell mounts one ordered step at a time; the active registrant either
      * completes itself or keeps ownership until the user completes its sole
@@ -102,6 +113,12 @@ export interface SettingsGeneralItemOwnerProps {
 export interface SettingsPluginsTabOwnerProps {
   /** Marker field: tab owner props are intentionally empty. */
   children?: never
+}
+
+/** Owner share of a Config tab: which rendering the section asks for. */
+export interface SettingsConfigTabOwnerProps {
+  /** `summary` is the header's one-line description; `page` is the tab body. */
+  readonly view: 'summary' | 'page'
 }
 
 /** Owner share of the trigger content seat: the sidebar column state. */

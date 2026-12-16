@@ -4,7 +4,7 @@ id: "project_index"
 title: "Project Index — AI Agent Brain"
 status: populated
 confidence: high
-last_updated: "2026-09-07"
+last_updated: "2026-12-16"
 ---
 
 # NEXUS Execution Harness — Project Index
@@ -23,11 +23,11 @@ last_updated: "2026-09-07"
 <!-- NEXUS:VITAL_SIGNS:START — managed by `nexus sync` -->
 ## 🩺 Vital Signs (auto)
 
-_Last sync: 2026-10-05T17:18:03.761Z · branch `master` · 0 commits ahead of main · working tree dirty_
+_Last sync: 2026-12-16T14:20:48.895Z · branch `master` · 0 commits ahead of main · working tree dirty_
 
 | Sensor | Reading |
 |--------|---------|
-| Last commit | b32103d9be — docs(knowledge): record the verified nexus command handoff between CLI and harness · Glenhalton · 44 seconds ago |
+| Last commit | 3e533113e2 — fix(types): resolve tsconfig.host.json typecheck errors in goal-round-driver, tool-goal, and nexus-brain-context · Glenhalton · 5 weeks ago |
 | Tests | not yet measured |
 | Coverage | not collected · M1 sensor adds `vitest --coverage` parsing |
 | Stale folders | src/commands never created · src/utils never created · src/generators never created · tests/e2e never created · tests/unit never created · tests/integration never created |
@@ -40,8 +40,9 @@ _Last sync: 2026-10-05T17:18:03.761Z · branch `master` · 0 commits ahead of ma
 
 **Active Phase:** Phase 3 — Bridge Package Promotion & Production Presets
 **Current Task:** Promote experimental bridge packages (`tool-nexus-brain` and `nexus-brain-context`) and integrate into default Cordis runtime profiles.
+**In Flight:** Model Preferences + searchable model picker (plan `model-preferences-and-searchable-model-picker`) — built and reviewed, awaiting web e2e run.
 **Blocked:** None
-**Next Up:** Execution Evidence Pipeline (NEXUS 2.0 Phase 2)
+**What's Next:** (1) Run the web e2e `apps/web/tests/model-preferences.e2e.ts` (`npx playwright install chromium && pnpm run build && pnpm run test:web`); (2) commit and close the plan. Then: Execution Evidence Pipeline (NEXUS 2.0 Phase 2).
 
 ---
 
@@ -57,8 +58,8 @@ _Last sync: 2026-10-05T17:18:03.761Z · branch `master` · 0 commits ahead of ma
 | 🧪 Test Strategy | 🟢 Populated | Documented in `06_test_strategy.md` |
 | 🔨 Implementation Plan | 🟢 Populated | Documented in `07_implementation.md` |
 | 🚀 Deployment | 🟢 Populated | Documented in `08_deployment.md` |
-| 🏠 Core Features | 🟢 In Progress | Core runtime + ambient brain context live |
-| 🧪 Tests | 🟢 Passing | Loader composition + unit suites green |
+| 🏠 Core Features | 🟢 In Progress | Core runtime + ambient brain context live; Model Preferences + picker built, awaiting web e2e |
+| 🧪 Tests | 🟡 Mostly Passing | Unit + loader-composition green; model-preferences web e2e written but not yet run; pre-existing `ui-settings-account` failure on base HEAD |
 
 ---
 
@@ -79,6 +80,13 @@ _Last sync: 2026-10-05T17:18:03.761Z · branch `master` · 0 commits ahead of ma
 | 11 | Slim npm Harness Package (prebuilt JS, runtime-only deps) | P1 | 🟢 Built | Phase 3 | 27.6 MB → 10.3 MB tarball |
 | 12 | Choose Your AI Provider first-run step | P1 | 📋 Planned | Phase 4 | Let first-run onboarding (desktop + web) pick Claude, Ollama, OpenAI-compatible etc., not just DeepSeek, with a per-provider connection test |
 | 13 | Code Signing & Notarization | P0 | 📋 Planned | Phase 3 | Owner: user. See `.nexus/plans/code-signing-and-notarization-credentials.md` |
+| 14 | Model Preferences & Searchable Model Picker | P1 | 🟡 Built — awaiting web e2e | Phase 3 | Settings → Config / Model Preferences (live OpenRouter catalog, tick to show) + picker Auto/search/maker-tier grouping. Plan `model-preferences-and-searchable-model-picker` |
+| 15 | Hosted Nexus Chat (SaaS) | P2 | 📋 Planned | Future | Accounts, metering/billing, multi-tenant sandboxed hosting; check `@anthropic-ai/claude-agent-sdk` licence for commercial use |
+| 16 | Nexus model router (smart Auto) | P2 | 📋 Planned | Future | A Nexus-built router behind Auto instead of mapping Auto to the Host default model |
+| 17 | Tier threshold editor in Model Preferences | P3 | 📋 Planned | Future | UI to edit the stored `tiers.cheapMax` / `balancedMax` price thresholds |
+| 18 | Maker/Tier switcher in the /model popup (ui-commands) | P3 | 📋 Planned | Future | The /model command popup lacks the picker's grouping switcher |
+| 19 | Settings navigation service | P3 | 📋 Planned | Future | Deep-link from the picker's "not in your list" hint to Settings → Config |
+| 20 | Hide/move BYOK Models page behind a flag | P2 | 📋 Planned | Future | Move the providers / API-key Models page out of default view |
 
 ---
 
@@ -91,10 +99,20 @@ _Last sync: 2026-10-05T17:18:03.761Z · branch `master` · 0 commits ahead of ma
 | `nexus-brain-context` | `packages/experimental/nexus-brain-context` | ✅ | Ambient step 1 context injection plugin |
 | `skill-filesystem` | `packages/skill/skill-filesystem` | ✅ | Filesystem skill loader with project scoping |
 | `web` | `apps/web` | ✅ | Nexus-branded glass web dashboard and streaming chat |
+| `dsh-host-model-preferences` | `packages/host/model-preferences` | 🟡 | OpenRouter catalog (24h cache), `model-preferences` settings, sticky pi-ai supplements (awaiting web e2e) |
+| `dsh-client-ui-settings-config` | `packages/client/ui-settings-config` | 🟡 | Settings → Config section, `settings.config.tab` slot, Model Preferences tab (awaiting web e2e) |
 
 ---
 
 ## 🔄 Progress Log
+
+### 2026-12-16 — Model Preferences & Searchable Model Picker (awaiting web e2e run)
+- ✅ New Host package `dsh-host-model-preferences` (`packages/host/model-preferences`): live OpenRouter catalog (24h cache, last-good fallback, 60s failure backoff), `model-preferences` settings namespace, `modelPreferences` remote; `llm-pi-ai` gained the `llmPiAiModelSupplements` seam so ticked non-catalog ids are served.
+- ✅ New client package `dsh-client-ui-settings-config`: Settings → Config section with `settings.config.tab` slot; Model Preferences tab (filterable/sortable comparison table, tick to show, unavailable state, Retry).
+- ✅ Picker (`ui-model-selection`): Auto (= Host default), search, maker/tier grouping + persisted switcher, badges, "not in your list".
+- ✅ Review fixes: sticky retained supplements, created/price bounds, failure backoff, tab reload on connection reset. Unit 1167/1168 (1 pre-existing), loader-composition e2e 1/1, typecheck + build:lib:host green.
+- ⏳ Web e2e `apps/web/tests/model-preferences.e2e.ts` written, not run (Playwright chromium missing, `apps/web/dist` stale). Plan stays in_progress.
+- ⏭️ Added backlog #15–#20 (Hosted SaaS, smart Auto router, tier editor, /model switcher, settings navigation, hide BYOK).
 
 ### 2026-10-05 — Desktop Distribution, Onboarding, and npm Slimming Merged
 - ✅ Merged three plans to master: desktop rebrand + GitHub Releases + terminal commands, in-app onboarding, slim npm package.

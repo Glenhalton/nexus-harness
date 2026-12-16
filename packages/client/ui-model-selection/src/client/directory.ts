@@ -17,6 +17,8 @@ import type { ModelCatalogDirectory } from './catalog.ts'
 export interface ModelDirectoryState {
   /** Effective selection: durable next-request projection, then Host default. */
   current: ModelSelection | null
+  /** The Host default an unconfigured Session uses (the picker's Auto row); null before the first load. */
+  defaultSelection: ModelSelection | null
   /**
    * Whether an adapter serves the current selection's provider, as the host reports
    * it — null before the first load, which is NOT the same as blocked. Read
@@ -39,7 +41,7 @@ export interface ModelDirectoryState {
 export class ModelDirectory {
   /** The shared snapshot both entries render from (uSES-safe store). */
   readonly store: SnapshotStore<ModelDirectoryState> = createSnapshotStore<ModelDirectoryState>({
-    current: null, routable: null, groups: [], failures: [], status: 'idle', error: null,
+    current: null, defaultSelection: null, routable: null, groups: [], failures: [], status: 'idle', error: null,
   })
 
   /** Latest selection operation wins; an older response never overwrites a newer one. */
@@ -155,6 +157,7 @@ export class ModelDirectory {
       }
       this.store.set({
         current: null,
+        defaultSelection: null,
         routable: null,
         groups: [],
         failures: [],
@@ -167,6 +170,7 @@ export class ModelDirectory {
     this.resolved = true
     this.store.set({
       current,
+      defaultSelection: catalog.value.default,
       routable: catalog.value.routableProviders.includes(current.provider),
       groups: catalog.value.groups,
       failures: catalog.value.failures,

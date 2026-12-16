@@ -3,7 +3,7 @@ nexus_doc: true
 id: "plans_index"
 title: "NEXUS Plans Dashboard"
 status: auto
-generated_at: "2026-10-05"
+generated_at: "2026-12-16"
 ---
 
 # Plans Dashboard
@@ -14,7 +14,7 @@ generated_at: "2026-10-05"
 
 | ID | Title | Status | Owner | Updated | Phase |
 |----|-------|--------|-------|---------|-------|
-| — | (none) | — | — | — | — |
+| [`model-preferences-and-searchable-model-picker`](./model-preferences-and-searchable-model-picker.md) | Model preferences and searchable model picker | 🟢 in_progress | unassigned | 2026-12-16 | feature-delivery |
 
 ## Approved
 
@@ -26,6 +26,7 @@ generated_at: "2026-10-05"
 
 | ID | Title | Status | Owner | Updated | Phase |
 |----|-------|--------|-------|---------|-------|
+| [`rebrand-harness-readme-lead-with-nexus-additions-credit-deepseek-upstream`](./rebrand-harness-readme-lead-with-nexus-additions-credit-deepseek-upstream.md) | Rebrand harness README: lead with Nexus additions, credit DeepSeek upstream | 📝 draft | unassigned | 2026-12-16 | maintenance |
 | [`code-signing-and-notarization-credentials`](./code-signing-and-notarization-credentials.md) | Code signing and notarization credentials | 📝 draft | user | 2026-10-03 | maintenance |
 
 ## Blocked

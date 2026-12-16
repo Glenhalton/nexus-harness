@@ -4,7 +4,7 @@ id: "07_implementation"
 title: "Implementation Plan & Phases"
 status: populated
 confidence: high
-last_updated: "2026-09-07"
+last_updated: "2026-12-16"
 ---
 
 # Implementation Plan & Phases — NEXUS Execution Harness
@@ -33,6 +33,9 @@ last_updated: "2026-09-07"
 - Promote `tool-nexus-brain` and `nexus-brain-context` from `packages/experimental/` to first-class workspace packages.
 - Wire ambient context injection into default runtime profiles so every session gets project grounding automatically.
 - Clean up allowlists and verify workspace invariant suites.
+- **Model Preferences & searchable model picker** (🟡 built, awaiting web e2e) — plan `model-preferences-and-searchable-model-picker`.
+  - Packages: `packages/host/model-preferences` (`dsh-host-model-preferences`, new), `packages/client/ui-settings-config` (`dsh-client-ui-settings-config`, new), `packages/llm/llm-pi-ai` (supplements seam), `packages/client/ui-model-selection` (picker), `packages/client/ui-settings` (`settings.config.tab` slot contract), `api-remotes` client assembly.
+  - Remaining step: run web e2e `apps/web/tests/model-preferences.e2e.ts` (`npx playwright install chromium && pnpm run build && pnpm run test:web`), then commit and close the plan.
 
 ### Phase 4: NEXUS 2.0 Execution Evidence Pipeline (📋 Planned)
 - Implement an execution evidence exporter that transforms session event logs into machine-readable evidence for NEXUS tasks.

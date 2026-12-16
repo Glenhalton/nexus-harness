@@ -7,6 +7,7 @@ import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ComponentProps } from 'react'
 import type { ModelDirectoryState } from '../src/client/directory.ts'
+import type { ModelPreferencesState } from '../src/client/preferences.ts'
 import { ModelSelect } from '../src/client/ModelSelect.tsx'
 import { zh } from '../src/client/locales.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
@@ -34,6 +35,7 @@ const reasoning = {
 function state(overrides: Partial<ModelDirectoryState> = {}): ModelDirectoryState {
   return {
     current: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
+    defaultSelection: null,
     routable: true,
     groups: [{
       id: 'deepseek-official',
@@ -462,5 +464,179 @@ describe('ModelSelect keyboard walk', () => {
     const rows = screen.getAllByRole('menuitemradio')
     expect(rows.every(row => row.getAttribute('aria-checked') === 'false')).toBe(true)
     expect(document.activeElement).toBe(rows[0])
+  })
+})
+
+describe('ModelSelect preferences, Auto, and search', () => {
+  const OPENROUTER = {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    models: [
+      { id: 'anthropic/claude-sonnet-4.5', name: 'Claude Sonnet 4.5' },
+      { id: 'openai/gpt-5', name: 'GPT-5' },
+      { id: 'x-ai/grok-4', name: 'Grok 4' },
+    ],
+  }
+  const DEEPSEEK = state().groups[0]!
+  const listing = [
+    {
+      id: 'anthropic/claude-sonnet-4.5', name: 'Claude Sonnet 4.5', maker: 'Anthropic',
+      pricing: { input: 3, output: 15 }, contextLength: 1_000_000, maxOutput: null,
+      inputModalities: ['text', 'image'], reasoning: true, created: null,
+    },
+    {
+      id: 'openai/gpt-5', name: 'GPT-5', maker: 'OpenAI',
+      pricing: { input: 0.1, output: 1 }, contextLength: 128_000, maxOutput: null,
+      inputModalities: ['text'], reasoning: false, created: null,
+    },
+  ]
+
+  function served(overrides: Partial<ModelPreferencesState['preferences']> = {}): ModelPreferencesState {
+    return {
+      served: true,
+      preferences: {
+        visible: [
+          { id: 'anthropic/claude-sonnet-4.5', name: 'Claude Sonnet 4.5' },
+          { id: 'openai/gpt-5', name: 'GPT-5' },
+        ],
+        groupBy: 'maker',
+        tiers: { cheapMax: 2, balancedMax: 15 },
+        ...overrides,
+      },
+      catalog: listing,
+    }
+  }
+
+  function mount(prefs: ModelPreferencesState | undefined, overrides: Partial<ModelDirectoryState> = {}) {
+    const directory = createSnapshotStore<ModelDirectoryState>(state({
+      groups: [DEEPSEEK, OPENROUTER],
+      defaultSelection: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
+      ...overrides,
+    }))
+    const preferences = prefs === undefined ? undefined : createSnapshotStore<ModelPreferencesState>(prefs)
+    const setGroupBy = vi.fn((groupBy: 'maker' | 'tier') => {
+      preferences?.set({ ...preferences.getSnapshot(), preferences: { ...preferences.getSnapshot().preferences, groupBy } })
+    })
+    const select = vi.fn(async (selection: ModelSelection) => {
+      directory.set({ ...directory.getSnapshot(), current: selection })
+      return { ok: true as const, value: undefined }
+    })
+    render(<ModelSelect
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()}
+      select={select}
+      {...preferences === undefined ? {} : { preferences, setGroupBy }}
+      t={t}
+    />)
+    fireEvent.click(screen.getByRole('button', { name: /选择模型/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^模型/ }))
+    return { select, setGroupBy, directory }
+  }
+
+  const headings = () => Array.from(document.querySelectorAll('[role="group"][aria-labelledby]'))
+    .map(group => group.firstElementChild?.textContent)
+  const rowNames = () => screen.getAllByRole('menuitemradio').map(row => row.querySelector('span')?.firstElementChild?.textContent)
+
+  it('pins a checked Auto row naming the default model and lands the drill on it', () => {
+    mount(served())
+    const rows = screen.getAllByRole('menuitemradio')
+    expect(rows[0]!.textContent).toContain(zh['auto.label'])
+    expect(rows[0]!.textContent).toContain('默认模型：DeepSeek-V4-Flash')
+    expect(rows[0]!.getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(rows[0])
+    // Auto stands for the default, so the concrete default row is not also checked.
+    expect(rows.filter(row => row.getAttribute('aria-checked') === 'true')).toHaveLength(1)
+  })
+
+  it('selecting Auto submits the Host default with its default effort', async () => {
+    const { select } = mount(served(), { current: { provider: 'openrouter', model: 'openai/gpt-5' } })
+    fireEvent.click(screen.getAllByRole('menuitemradio')[0]!)
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({ provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'high' })
+    })
+  })
+
+  it('filters OpenRouter to the ticked list, groups by maker, and badges rows', () => {
+    mount(served())
+    expect(headings()).toEqual(['DeepSeek', 'Anthropic', 'OpenAI'])
+    expect(screen.queryByRole('menuitemradio', { name: /Grok 4/ })).toBeNull()
+    const sonnet = screen.getByRole('menuitemradio', { name: /Claude Sonnet 4\.5/ })
+    expect(sonnet.textContent).toContain(zh['badge.vision'])
+    expect(sonnet.textContent).toContain(zh['badge.reasoning'])
+    expect(sonnet.textContent).toContain(zh['badge.long-context'])
+  })
+
+  it('switches to tier grouping through the header switcher', () => {
+    const { setGroupBy } = mount(served())
+    const tier = screen.getByRole('button', { name: zh['groupBy.tier'] })
+    expect(tier.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(tier)
+    expect(setGroupBy).toHaveBeenCalledWith('tier')
+    expect(headings()).toEqual(['DeepSeek', zh['tier.cheap'], zh['tier.balanced']])
+    expect(screen.getByRole('button', { name: zh['groupBy.tier'] }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('marks the session model that is not ticked instead of hiding it', () => {
+    mount(served(), { current: { provider: 'openrouter', model: 'x-ai/grok-4' } })
+    const grok = screen.getByRole('menuitemradio', { name: /Grok 4/ })
+    expect(grok.getAttribute('aria-checked')).toBe('true')
+    expect(grok.textContent).toContain(zh['row.notInList'])
+  })
+
+  it('points at Settings when nothing is ticked', () => {
+    mount(served({ visible: [] }))
+    expect(screen.getByText(zh['hint.addModels'])).toBeTruthy()
+    expect(headings()).toEqual(['DeepSeek'])
+  })
+
+  it('keeps today\'s provider list without Auto or a switcher when the namespace is not served', () => {
+    mount({ ...served(), served: false })
+    expect(headings()).toEqual(['DeepSeek', 'OpenRouter'])
+    expect(rowNames()).not.toContain(zh['auto.label'])
+    expect(screen.queryByRole('button', { name: zh['groupBy.tier'] })).toBeNull()
+    // Search is always on.
+    expect(screen.getByRole('searchbox', { name: zh['search.aria'] })).toBeTruthy()
+  })
+
+  it('typing on a row filters through the search field; Escape clears the query before backing out', () => {
+    mount(undefined)
+    const search = screen.getByRole('searchbox', { name: zh['search.aria'] })
+    const first = screen.getAllByRole('menuitemradio')[0]!
+    expect(fireEvent.keyDown(first, { key: 'g' })).toBe(false)
+    expect(document.activeElement).toBe(search)
+    fireEvent.change(search, { target: { value: 'grok' } })
+    expect(rowNames()).toEqual(['Grok 4'])
+    expect(headings()).toEqual(['OpenRouter'])
+    // ↓ from the field enters the filtered rows.
+    fireEvent.keyDown(search, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(screen.getByRole('menuitemradio', { name: /Grok 4/ }))
+
+    fireEvent.change(search, { target: { value: 'zzz' } })
+    expect(screen.getByText(zh['empty.noMatch'])).toBeTruthy()
+    expect(screen.queryAllByRole('menuitemradio')).toHaveLength(0)
+
+    // First Escape clears the query and keeps the pane.
+    fireEvent.keyDown(search, { key: 'Escape' })
+    expect((search as HTMLInputElement).value).toBe('')
+    expect(screen.getAllByRole('menuitemradio').length).toBeGreaterThan(1)
+    expect(document.activeElement).toBe(search)
+    // The next Escape follows the existing back-out, onto the model cell.
+    fireEvent.keyDown(search, { key: 'Escape' })
+    expect(document.activeElement).toBe(screen.getAllByRole('menuitem')[0])
+  })
+
+  it('Enter in a non-empty search settles the first match; Tab from the field enters the list', async () => {
+    const { select } = mount(served())
+    const search = screen.getByRole('searchbox', { name: zh['search.aria'] })
+    search.focus()
+    expect(fireEvent.keyDown(search, { key: 'Tab' })).toBe(false)
+    expect(document.activeElement).toBe(screen.getAllByRole('menuitemradio')[0])
+    fireEvent.change(search, { target: { value: 'gpt' } })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    await waitFor(() => {
+      expect(select).toHaveBeenCalledWith({ provider: 'openrouter', model: 'openai/gpt-5' })
+    })
   })
 })

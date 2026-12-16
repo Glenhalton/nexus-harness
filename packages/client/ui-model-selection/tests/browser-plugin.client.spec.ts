@@ -17,6 +17,7 @@ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ModelSelection, ModelSelectionProjection } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { CommandContribution, PopupSelectSpec, SelectOption } from '@deepseek-ai/dsh-client-ui-commands/client'
+import type { ModelPreferences } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ModelSelectInjected } from '../src/client/slots.ts'
 import { apply, inject } from '../src/client/index.ts'
 import { zh } from '../src/client/locales.ts'
@@ -64,8 +65,23 @@ const GROUPS = [{
   }],
 }]
 
+const OPENROUTER_GROUP = {
+  id: 'openrouter',
+  name: 'OpenRouter',
+  models: [
+    { id: 'anthropic/claude-sonnet-4.5', name: 'Claude Sonnet 4.5' },
+    { id: 'openai/gpt-5', name: 'GPT-5' },
+  ],
+}
+
+/** A served `model-preferences` namespace and its OpenRouter listing, for benches that mount them. */
+interface PreferencesBench {
+  value: ModelPreferences
+  catalog: () => Promise<unknown>
+}
+
 /** Boot the plugin over fake faces + a stateful fake host (current moves on selectModel). */
-async function bench(locale: 'zh' | 'en' = 'zh') {
+async function bench(locale: 'zh' | 'en' = 'zh', served?: PreferencesBench) {
   const ctx = new Context()
   let defaultSelection: ModelSelection = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }
   let selected = defaultSelection
@@ -83,7 +99,7 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
         value: {
           default: defaultSelection,
           routableProviders: routable ? ['deepseek-official'] : [],
-          groups: GROUPS,
+          groups: served === undefined ? GROUPS : [...GROUPS, OPENROUTER_GROUP],
           failures: [],
         },
       })
@@ -104,6 +120,27 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
   }
   const remote = Object.assign(new TestRemote(ctx), { session: sessionRemote })
   ctx.reflect.provide('remote.session', sessionRemote)
+  const groupByWrites: string[] = []
+  if (served !== undefined) {
+    const preferencesRemote = { catalog: served.catalog }
+    Object.assign(remote, { modelPreferences: preferencesRemote })
+    ctx.reflect.provide('remote.modelPreferences', preferencesRemote)
+    const form = createSnapshotStore({ status: 'ready' as const, value: served.value })
+    ctx.provide('configForms', {
+      get: (namespace: string) => {
+        expect(namespace).toBe('model-preferences')
+        return {
+          getSnapshot: () => form.getSnapshot(),
+          subscribe: (listener: () => void) => form.subscribe(listener),
+          set: (field: string, value: string) => {
+            groupByWrites.push(`${field}=${value}`)
+            form.set({ status: 'ready', value: { ...form.getSnapshot().value, groupBy: value as 'maker' | 'tier' } })
+            return Promise.resolve(true)
+          },
+        }
+      },
+    })
+  }
   const blocks = new Map<SessionId, { reason: string } | undefined>()
   ctx.provide('conversation', {
     blocks: {
@@ -171,7 +208,7 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
     return { ...handle, projection }
   }
   return {
-    ctx, fiber, mint, calls, remote,
+    ctx, fiber, mint, calls, remote, groupByWrites,
     contribution: () => contribution!,
     popup: (): PopupSelectSpec => {
       const ui = contribution!.ui
@@ -503,5 +540,114 @@ describe('ui-model-selection dual entry', () => {
     b.ctx.emit('connection/reset')
     await Promise.resolve()
     expect(b.calls).toEqual({ models: 2, select: 0 })
+  })
+})
+
+describe('ui-model-selection model preferences', () => {
+  const preferences: ModelPreferences = {
+    visible: [{ id: 'openai/gpt-5', name: 'GPT-5' }],
+    groupBy: 'maker',
+    tiers: { cheapMax: 2, balancedMax: 15 },
+  }
+  const listing = {
+    ok: true as const,
+    value: {
+      models: [{
+        id: 'openai/gpt-5', name: 'GPT-5', maker: 'OpenAI', pricing: { input: 1, output: 10 },
+        contextLength: 400_000, maxOutput: null, inputModalities: ['text', 'image'], reasoning: true, created: null,
+      }],
+      fetchedAt: 1,
+      stale: false,
+      error: null,
+    },
+  }
+
+  it('pins Auto, filters OpenRouter to the ticked list, and badges rows in the /model popup', async () => {
+    const catalog = vi.fn().mockResolvedValue(listing)
+    const b = await bench('en', { value: preferences, catalog })
+    b.mint('s1')
+    const seatFace = b.seat().inject!(sid('s1'))
+    await vi.waitFor(() => { expect(seatFace.preferences?.getSnapshot().catalog).not.toBeNull() })
+    const options = await b.popup().options(projection('s1'), new AbortController().signal)
+    expect(options.map(option => option.label)).toEqual([
+      'Auto', 'DeepSeek-V4-Flash', 'DeepSeek-V4-Pro', 'External Flash', 'GPT-5',
+    ])
+    expect(options[0]).toMatchObject({ id: 'auto', active: true, detail: 'Default model: DeepSeek-V4-Flash' })
+    expect(options[1]?.active).toBeUndefined()
+    expect(options[4]?.detail).toBe('OpenAI · Vision · Reasoning · Long context')
+    expect(catalog).toHaveBeenCalledTimes(1)
+
+    // Auto submits the Host default with its default effort.
+    await b.popup().onSelect(options[4]!, projection('s1'))
+    expect(b.hostCurrent()).toEqual({ provider: 'openrouter', model: 'openai/gpt-5' })
+    await b.popup().onSelect(options[0]!, projection('s1'))
+    expect(b.hostCurrent()).toEqual({ provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'high' })
+  })
+
+  it('persists the grouping through the namespace form and regroups by tier', async () => {
+    const b = await bench('en', { value: preferences, catalog: vi.fn().mockResolvedValue(listing) })
+    b.mint('s1')
+    const seatFace = b.seat().inject!(sid('s1'))
+    seatFace.setGroupBy?.('tier')
+    expect(b.groupByWrites).toEqual(['groupBy=tier'])
+    expect(seatFace.preferences?.getSnapshot().preferences.groupBy).toBe('tier')
+    await vi.waitFor(() => { expect(seatFace.preferences?.getSnapshot().catalog).not.toBeNull() })
+    const options = await b.popup().options(projection('s1'), new AbortController().signal)
+    expect(options.find(option => option.id === 'openrouter/openai/gpt-5')?.detail).toMatch(/^Balanced · /)
+  })
+
+  it('falls back to Most capable without badges when the catalog Remote fails', async () => {
+    const b = await bench('en', {
+      value: { ...preferences, groupBy: 'tier' },
+      catalog: vi.fn().mockRejectedValue(new Error('offline')),
+    })
+    b.mint('s1')
+    const options = await b.popup().options(projection('s1'), new AbortController().signal)
+    expect(options.find(option => option.id === 'openrouter/openai/gpt-5')?.detail).toBe('Most capable')
+  })
+
+  it('settles a failed catalog read: form syncs never re-read, a menu open or a reset does', async () => {
+    const catalog = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+      ok: true as const, value: { ...listing.value, models: [] },
+    }).mockResolvedValue(listing)
+    const b = await bench('en', { value: preferences, catalog })
+    b.mint('s1')
+    const seatFace = b.seat().inject!(sid('s1'))
+    await vi.waitFor(() => { expect(catalog).toHaveBeenCalledTimes(1) })
+    await Promise.resolve()
+    // Every form sync (here, grouping writes) leaves the failed read settled.
+    for (const groupBy of ['tier', 'maker', 'tier'] as const) seatFace.setGroupBy?.(groupBy)
+    await Promise.resolve()
+    expect(catalog).toHaveBeenCalledTimes(1)
+    // A menu open reads once more; an empty copy settles too.
+    await b.popup().options(projection('s1'), new AbortController().signal)
+    await vi.waitFor(() => { expect(catalog).toHaveBeenCalledTimes(2) })
+    await Promise.resolve()
+    seatFace.setGroupBy?.('maker')
+    expect(catalog).toHaveBeenCalledTimes(2)
+    // A connection reset reads again, and a good copy sticks.
+    b.ctx.emit('connection/reset')
+    await vi.waitFor(() => { expect(seatFace.preferences?.getSnapshot().catalog).not.toBeNull() })
+    await b.popup().options(projection('s1'), new AbortController().signal)
+    expect(catalog).toHaveBeenCalledTimes(3)
+  })
+
+  it('renders an unticked OpenRouter selection the route no longer lists, marked not in the list', async () => {
+    const b = await bench('en', { value: { ...preferences, visible: [] }, catalog: vi.fn().mockResolvedValue(listing) })
+    b.mint('s1')
+    // The session selects an id the Host route does not list (the selection survived an untick).
+    b.setProjected(sid('s1'), { lastUsed: null, next: { provider: 'openrouter', model: 'newlab/model-x' } })
+    const options = await b.popup().options(projection('s1'), new AbortController().signal)
+    const row = options.find(option => option.id === 'openrouter/newlab/model-x')
+    expect(row).toMatchObject({ label: 'newlab/model-x', active: true, detail: 'Newlab · Not in your list' })
+  })
+
+  it('unbinds the namespace form when the plugin is disposed (HMR safety)', async () => {
+    const b = await bench('en', { value: preferences, catalog: vi.fn().mockResolvedValue(listing) })
+    b.mint('s1')
+    const seatFace = b.seat().inject!(sid('s1'))
+    expect(seatFace.preferences?.getSnapshot().served).toBe(true)
+    await b.fiber.dispose()
+    expect(seatFace.preferences?.getSnapshot().served).toBe(false)
   })
 })
