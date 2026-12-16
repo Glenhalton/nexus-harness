@@ -30,7 +30,7 @@ This is the first step towards selling Nexus as a hosted product like Claude, Ch
 - D1 Tiered product: free chat, paid workspace. D2 Both tiers run in a per-user container; free uses a chat profile.
 - D3 Fly.io Machines (microVM + volume per user). D4 Supabase Auth + Postgres.
 - D5 Per-user OpenRouter keys via the provisioning API, each with a credit limit. Accepted trade-off: paid users could extract their own key (up to credit they already paid for); free users have no shell.
-- D6 superseded by D16–D18: Kola Pay prepaid pass plus top-ups, fixed XAF/XOF price list with internal USD rate, idempotent verify-based fulfilment (Phase 2). D7 Next.js gateway plus the existing harness Web UI in hosted mode.
+- D6 superseded by D16–D18: Kola Pay prepaid pass plus top-ups, USD price list with XAF/XOF checkout conversion, idempotent verify-based fulfilment (Phase 2). D7 Next.js gateway plus the existing harness Web UI in hosted mode.
 - D8 Hosted profile: no BYOK or onboarding, OpenRouter preconfigured, folder picker limited to `/workspace`, Account/Usage link; the free tier hides shell, file and terminal (enforced in the composition) with an Upgrade prompt.
 - D9 Wake screen, target under 5 s. D10 Out of credits: clear error plus Upgrade/Top-up; history kept.
 - D11 Idle stop by the gateway: free 5 min, Pro 15 min. [ASSUMED] Idle = no browser connection AND no running turn, subagent or goal round.

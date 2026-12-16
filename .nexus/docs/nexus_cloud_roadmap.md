@@ -24,7 +24,7 @@ Two tiers:
 | Tier | Gets | Price |
 |---|---|---|
 | **Free** | Chat with Nexus (model choice, web search, attachments) in their own private harness, in chat mode: no shell, files or terminal. Small monthly model allowance. | $0 |
-| **Pro (paid)** | Everything in Free, plus a private cloud **workspace**: the full agent with files, shell, terminal, NEXUS projects, plans, the brain and subagents. Included model credits each period, plus optional top-ups. | Prepaid pass (1, 3 or 12 months) in XAF/XOF (and USD for cards) via Kola Pay; amounts to be set |
+| **Pro (paid)** | Everything in Free, plus a private cloud **workspace**: the full agent with files, shell, terminal, NEXUS projects, plans, the brain and subagents. Included model credits each period, plus optional top-ups. | Prepaid pass (1, 3 or 12 months), **priced in USD**; mobile money is charged in XAF/XOF at checkout conversion. Via Kola Pay; amounts to be set |
 
 ---
 
@@ -47,7 +47,7 @@ Two tiers:
 | D13 | Account deletion | Machine, volume, OpenRouter key and Supabase user are deleted within 24 h; payment records and receipts are kept as the law requires | — |
 | D14 | Release approach | **Phased**, starting with an invite-only beta (below) | Shipping everything at once is the longest path to feedback and the highest risk |
 | D16 | Payment provider and Pro billing | **Kola Pay** (card payments via Stripe, plus mobile money in XAF and XOF across most of Africa), using its 3 endpoints: *initialize payment*, *verify payment*, *get transaction*. Because these are one-off payments, Pro is a **prepaid pass** (1, 3 or 12 months; longer passes discounted) **plus optional credit top-ups**. A verified pass sets `pro_until` and raises the user's OpenRouter key limit by the included credits; a top-up only raises the limit. Renewal reminders go out at 7 days and 1 day before expiry (email and in-app banner, with a Renew button). On expiry the user drops to the free chat tier, and workspace data is kept for the retention window. | Stripe subscriptions: no African mobile money. Credit packs only: no recurring plan to sell. |
-| D17 | Currency to credit | A **fixed price list** in XAF and XOF (identical numbers, since both are pegged 655.957 to the EUR), plus USD for cards if needed. Each product grants **USD credit at a conservative internal rate with an FX buffer**, kept in config and reviewed monthly. Displayed prices never change mid-period. | Live FX at payment time: credit amounts would vary from day to day, plus an extra dependency |
+| D17 | Currency to credit (revised 2026-12-16) | **All prices are set in USD**, one price list everywhere, so users never compare or calculate across currencies, and each product grants a fixed USD credit. Card payments are charged in USD as-is. For mobile money, checkout **converts the USD price to XAF or XOF at the current rate**, shows "$X ≈ N XAF" before payment, and charges that amount. Only the EUR/USD rate is needed, because XAF and XOF are both pegged at 655.957 per EUR. [ASSUMED] The quoted local amount is locked for 15 min; a small configurable conversion margin covers payment-side FX costs; the rate source is cached hourly, and checkout refuses mobile-money payment if no fresh rate is available. | A fixed XAF/XOF price list with an internal rate (previous D17): prices would differ by currency and need monthly reviews. Live FX for credits: the credit granted would vary. |
 | D18 | [ASSUMED, to confirm against the Kola Pay DTOs] Payment fulfilment | Each payment row is keyed by our own reference. Fulfilment is **idempotent**: credit and pass are granted once, only after *verify* reports success. Pending payments (e.g. mobile money awaiting phone confirmation) are verified on the return redirect, then polled every 1 min for up to 30 min, with a daily reconciliation through *get transaction*. Failed or abandoned payments grant nothing. If Kola Pay offers a callback/webhook, it triggers *verify* (never trusted on its own). | — |
 | D15 | [ASSUMED] Code location | The gateway is a **new repository** (`nexus-cloud`, Next.js). Hosted-profile changes to the harness live **in this repository**. | — |
 
@@ -79,7 +79,7 @@ Two tiers:
                            OpenRouter (300+ models)
 ```
 
-**Data the gateway owns (Supabase Postgres):** `users` (Supabase auth), `accounts` (tier, `pro_until`, currency, status), `payments` (our reference, Kola Pay transaction id, product, amount, currency, method, status, `fulfilled_at`), `price_list` (product → XAF/XOF/USD amounts, included USD credit, internal rate), `machines` (user → Fly machine id, volume id, region, state, last_active_at), `openrouter_keys` (user → key hash/id, limit, never the raw key after hand-off), `usage_snapshots` (pulled from OpenRouter key usage), `invites` (Phase 1 allowlist), `retention_events`.
+**Data the gateway owns (Supabase Postgres):** `users` (Supabase auth), `accounts` (tier, `pro_until`, currency, status), `payments` (our reference, Kola Pay transaction id, product, amount, currency, method, status, `fulfilled_at`), `price_list` (product → USD price, included USD credit), `fx_quotes` (USD amount, currency, rate, local amount, expires_at; referenced by the payment), `machines` (user → Fly machine id, volume id, region, state, last_active_at), `openrouter_keys` (user → key hash/id, limit, never the raw key after hand-off), `usage_snapshots` (pulled from OpenRouter key usage), `invites` (Phase 1 allowlist), `retention_events`.
 
 **Security invariants**
 - The harness web server has no auth of its own. **Machines are never exposed publicly**; only the gateway reaches them, over Fly's private network, after checking the Supabase session and that the user owns the machine.
@@ -125,7 +125,7 @@ Workstreams:
 **Goal:** users can pay (card or mobile money) and unlock their workspace.
 
 1. Kola Pay integration (D16, D18): a typed client for initialize, verify and get transaction, built from the Kola Pay DTOs; checkout pages for passes and top-ups; return-redirect verification, the pending-payment poller and daily reconciliation; idempotent fulfilment.
-2. Price list and internal rate (D17), set in config with an admin view; receipts we generate (shown on the billing page and emailed).
+2. USD price list and a checkout currency converter (D17): EUR/USD rate source with an hourly cache, XAF/XOF quote with a 15-min lock, and the conversion margin; set in config with an admin view; receipts we generate (shown on the billing page and emailed).
 3. Pass lifecycle: `pro_until` extension (passes stack), included credits added to the key limit, top-ups, renewal reminders at 7 days and 1 day, and expiry back to the free tier.
 3. Tier switch: an upgrade restarts the machine with the full hosted profile and mounts `/workspace`; a downgrade returns it to the chat profile and keeps the data for the retention window.
 4. Out-of-credits UX (D10, with Top-up and Renew buttons) and a billing/usage page (pass expiry, credits left, spend by model, payment history).
@@ -165,7 +165,7 @@ Workstreams:
 | Free monthly model allowance in USD | Phase 1 |
 | Machine size and Fly regions to start in (cost per user) | Phase 1 |
 | Does OpenRouter's provisioning API support a monthly limit reset? (verify against current docs) | Phase 1 |
-| Pro pass prices (1/3/12 months) in XAF/XOF/USD, included credit, top-up pack sizes, internal rate and FX buffer | Phase 2 |
+| Pro pass prices (1/3/12 months) in USD, included credit, top-up pack sizes, conversion margin, FX rate source | Phase 2 |
 | **Kola Pay DTOs** (request/response shapes, statuses, reference fields, test environment, callback/webhook availability) | Phase 2 (sent by the user) |
 | Refunds: Kola Pay has no refund endpoint. Manual process and policy? | Phase 3 |
 | Does a paid pass work like an invoice (do we need tax/VAT on receipts per country)? | Phase 3 |
@@ -183,3 +183,4 @@ Workstreams:
 
 - 2026-12-16: Created from the grilling session (D1–D15). Phase 1 plan opened.
 - 2026-12-16: Payments moved from Stripe to **Kola Pay** (card via Stripe, plus mobile money in XAF and XOF). D6 superseded by D16 (prepaid pass plus top-ups), D17 (fixed price list, internal USD rate) and D18 (idempotent verify-based fulfilment, assumed until the DTOs arrive). Phase 2 rewritten accordingly.
+- 2026-12-16: D17 revised: prices are set in USD everywhere; mobile money converts to XAF/XOF at checkout with a locked quote; cards are charged in USD.
