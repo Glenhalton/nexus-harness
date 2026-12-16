@@ -357,6 +357,7 @@ export function buildHarnessManifest(input: HarnessManifestInput): Record<string
       'bin',
       'runtime',
       'README.md',
+      'README.zh.md',
       'LICENSE',
     ],
     repository: {

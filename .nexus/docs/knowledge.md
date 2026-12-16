@@ -78,3 +78,22 @@ resolve `nexus` to CLI 2.0.0, the newer); uninstalling the harness leaves the CL
 intact; uninstalling the CLI removes `nexus` until one `nexus-code` run restores the harness
 shim (npm 7+ runs no uninstall scripts, so this self-heal is the recovery path); and an
 `--ignore-scripts` install gains `nexus` on first `nexus-code` run, idempotently.
+
+### [gotcha] pi-ai catalog routes reject ids outside the installed catalog
+**2026-12-16** — Although dsh-llm calls catalog membership advisory, PiAiAdapter.modelOf throws UNKNOWN_MODEL for any id not in the route's materialized pi-ai collection, and a route 'models' list replaces (not extends) the installed catalog. Use the llmPiAiModelSupplements service seam (PI_AI_MODEL_SUPPLEMENTS_SERVICE) to add ids beside an unnarrowed catalog.
+**How to apply:** Provide { snapshot(): Map<route, PiAiModelSupplement[]> } with stable identity until changed; see packages/host/model-preferences.
+
+### [convention] Settings Namespace Id Equals Host Entry Id And Is Kebab-Case
+**2026-12-16** — A Host settings namespace id is the Host entry id and uses kebab-case (`model-preferences`, exported as MODEL_PREFERENCES_NAMESPACE), not camelCase; only the remote RPC namespace is camelCase (`modelPreferences`).
+**Why:** configForms keys on the entry id, and the repo convention for entry ids is kebab-case; the plan's working name `modelPreferences` did not match.
+**How to apply:** Use the kebab id in `configForms.whileServed([...])` and settings reads; import the exported constant instead of retyping the string.
+
+### [architecture] Model Supplements Are Sticky Via A Retained List
+**2026-12-16** — dsh-host-model-preferences retains every ticked OpenRouter id the moment it is seen and persists it to `<dsh home>/model-preferences-retained.json`; supplements = visible plus retained-not-visible, so unticked ids stay served.
+**Why:** The Host cannot cheaply enumerate which models existing sessions have selected, so dropping an unticked id would break a chat still using it (edge case b).
+**How to apply:** Do not prune supplements on untick; an id is pruned only when a fresh successful OpenRouter listing no longer contains it.
+
+### [gotcha] Nexus-Brain MCP Is Rooted At The Parent Folder, Not The Harness
+**2026-12-16** — The nexus-brain MCP server is rooted at the parent `Nexus` folder, so `nexus_plan_*` tools return "plan not found" for plans in the harness brain (its own `.nexus` plans folder), and other MCP reads/writes hit the parent brain.
+**Why:** `.mcp.json` launches the server from the parent directory, not the harness repo.
+**How to apply:** For harness plans and doctor runs use the `nexus` CLI from the harness root, or edit the harness markdown directly.

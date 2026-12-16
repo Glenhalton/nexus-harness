@@ -638,7 +638,45 @@ export interface RouteCatalogRequest {
   defaultMaxTokens: number
   /** Modalities for a model neither the entry nor the catalog declares. */
   defaultInput: Model<Api>['input']
+  /**
+   * Models another Host plugin contributes beside the installed catalog, see
+   * {@link PiAiModelSupplements}. Honored only while the route serves the
+   * installed catalog (no configured `models`); ids the catalog already
+   * describes are skipped, and an entry that cannot be materialized is dropped
+   * without becoming a route diagnostic.
+   */
+  supplementalModels?: readonly PiAiModelSupplement[]
 }
+
+/**
+ * One model id contributed beside a route's installed catalog: the facts a
+ * live provider listing discloses. Its `maxTokens` sizes the model and never
+ * becomes a per-request default.
+ */
+export type PiAiModelSupplement = Pick<PiAiModelProfile, 'id' | 'name' | 'contextWindow' | 'maxTokens' | 'input'>
+
+/**
+ * Optional Host service, provided under {@link PI_AI_MODEL_SUPPLEMENTS_SERVICE},
+ * that adds model ids to catalog routes. The installed pi-ai catalog lags live
+ * provider listings; a user-curated id it does not know (an OpenRouter model
+ * released after the installed pi-ai) would otherwise fail with
+ * `UNKNOWN_MODEL` on a route that serves the installed catalog.
+ */
+export interface PiAiModelSupplements {
+  /**
+   * Current supplements by provider route. The returned map keeps its
+   * identity until the supplements change, which is how the adapter notices
+   * a change without an event.
+   * @returns supplemental model entries keyed by provider route.
+   */
+  snapshot(): ReadonlyMap<string, readonly PiAiModelSupplement[]>
+}
+
+/** Service name a {@link PiAiModelSupplements} provider registers under (`ctx.provide`). */
+export const PI_AI_MODEL_SUPPLEMENTS_SERVICE = 'llmPiAiModelSupplements'
+
+/** Type of {@link PI_AI_MODEL_SUPPLEMENTS_SERVICE}, so providers can name it without a runtime import. */
+export type PiAiModelSupplementsServiceName = typeof PI_AI_MODEL_SUPPLEMENTS_SERVICE
 
 /** An expected configuration failure that stored-catalog reads may retain for repair. */
 export class PiAiCatalogError extends Error {}
@@ -660,6 +698,38 @@ function sharedCatalogApi(defaults: ReadonlyMap<string, Model<Api>>): string | u
   const apis = new Set<string>()
   for (const model of defaults.values()) apis.add(model.api)
   return apis.size === 1 ? [...apis][0] : undefined
+}
+
+/**
+ * The protocol and endpoint a supplemental model borrows from its installed
+ * siblings. A gateway catalog such as OpenRouter's spans two protocols
+ * (Anthropic models over Messages, everything else over Chat Completions), so
+ * the route has no single shared API; the sibling with the same vendor prefix
+ * (`anthropic/…`) decides, and otherwise the protocol most catalog models
+ * speak.
+ * @param defaults - the route's installed catalog.
+ * @param id - the supplemental model id.
+ * @returns the borrowed protocol and endpoint, or undefined for an empty catalog.
+ */
+function supplementProtocol(
+  defaults: ReadonlyMap<string, Model<Api>>,
+  id: string,
+): Pick<Model<Api>, 'api' | 'baseUrl'> | undefined {
+  const slash = id.indexOf('/')
+  if (slash > 0) {
+    const prefix = id.slice(0, slash + 1)
+    for (const model of defaults.values()) {
+      if (model.id.startsWith(prefix)) return { api: model.api, baseUrl: model.baseUrl }
+    }
+  }
+  const counts = new Map<string, { count: number; model: Model<Api> }>()
+  for (const model of defaults.values()) {
+    const current = counts.get(model.api)
+    counts.set(model.api, { count: (current?.count ?? 0) + 1, model: current?.model ?? model })
+  }
+  let best: { count: number; model: Model<Api> } | undefined
+  for (const candidate of counts.values()) if (best === undefined || candidate.count > best.count) best = candidate
+  return best === undefined ? undefined : { api: best.model.api, baseUrl: best.model.baseUrl }
 }
 
 /** The reasoning fields one materialized model carries. */
@@ -879,18 +949,18 @@ export function resolveRouteModels(
   assertOfferedCompatFields(provider, 'route', request.compat)
   const seen = new Set<string>()
   const configuredMaxTokens = new Map<string, number>()
-  const resolveEntry = (entry: PiAiModelProfile): Model<Api> => {
+  const resolveEntry = (entry: PiAiModelProfile, inferred?: Pick<Model<Api>, 'api' | 'baseUrl'>): Model<Api> => {
     assertOfferedCompatFields(provider, `model "${entry.id}"`, entry.compat)
     if (entry.id.length === 0) invalid(provider, 'has a model with an empty id')
     if (seen.has(entry.id)) invalid(provider, `lists model "${entry.id}" more than once`)
     seen.add(entry.id)
     const base = defaults.get(entry.id)
-    const api = request.api ?? base?.api ?? routeApi
+    const api = request.api ?? base?.api ?? inferred?.api ?? routeApi
     if (api === undefined) {
       invalid(provider, `model "${entry.id}" needs an api; the installed catalog does not describe it, so set the`
         + ' route\'s api to the wire protocol its endpoint speaks')
     }
-    const baseUrl = request.baseURL ?? base?.baseUrl ?? providerBaseUrl
+    const baseUrl = request.baseURL ?? base?.baseUrl ?? inferred?.baseUrl ?? providerBaseUrl
     if (baseUrl === undefined) {
       invalid(provider, `model "${entry.id}" needs a baseURL; the installed catalog does not describe this route`)
     }
@@ -940,6 +1010,21 @@ export function resolveRouteModels(
       continue
     }
     models.push(model)
+  }
+  if (configured.length === 0) {
+    for (const supplement of request.supplementalModels ?? []) {
+      if (defaults.has(supplement.id) || seen.has(supplement.id)) continue
+      try {
+        models.push(resolveEntry(supplement, supplementProtocol(defaults, supplement.id)))
+      } catch (error) {
+        if (!(error instanceof PiAiCatalogError)) throw error
+        // A contributed id is a convenience, not route configuration: one that
+        // cannot be materialized is simply not served.
+      }
+      // Sizing facts from a listing describe the model; they are not a cap
+      // the deployment chose for requests.
+      configuredMaxTokens.delete(supplement.id)
+    }
   }
   // A later duplicate invalidates the id, including an earlier resolved entry.
   const serviceableModels = models.filter(model => !modelErrors.has(model.id))

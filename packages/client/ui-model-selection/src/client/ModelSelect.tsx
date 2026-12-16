@@ -15,7 +15,10 @@
  * selected effort come from the Host rather than a client-owned vocabulary. A
  * rejected selection announces through the shared transient Toast anchored to
  * the composer card; the in-menu strip with Retry remains the catalog-load
- * surface.
+ * surface. The model pane opens with a search field (printable keys typed on a
+ * row land in it; Escape clears a non-empty query before backing out), a pinned
+ * Auto row and a Maker | Tier switcher when the Host serves model preferences,
+ * and the rows {@link buildPickerView} projects.
  */
 import {
   useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
@@ -23,13 +26,16 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
-import type { ModelReasoningEffort, ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ModelGroupBy, ModelReasoningEffort, ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular,
   IconDataOutlineRegular, IconWarningOutlineRegular, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ModelSelectInjected } from './slots.ts'
+import type { ModelPreferencesState } from './preferences.ts'
+import { pickerPreferencesOf } from './preferences.ts'
+import { buildPickerView, pickerRows, type PickerGroupTitle, type PickerRow } from './view-model.ts'
 import css from './ModelSelect.module.css'
 
 /** Which pane the dropdown shows: the two-row root or one drilled-in list. */
@@ -45,6 +51,14 @@ interface EffortChoice {
 /** Unplaced portal card: hidden but laid out at a fixed origin so offsetWidth/offsetHeight are real (Menu primitive's measure pass). */
 const MEASURE_STYLE: CSSProperties = { visibility: 'hidden', left: 0, top: 0 }
 
+/** Stand-in preference read for a seat mounted without the preference source. */
+const NO_PREFERENCES = {
+  subscribe: (): (() => void) => () => {},
+  getSnapshot: (): ModelPreferencesState | undefined => undefined,
+}
+
+const GROUP_BY_CHOICES: readonly ModelGroupBy[] = ['maker', 'tier']
+
 /**
  * Render the composer model seat.
  * @param props - owner share (locked) + injected face (shared directory
@@ -52,15 +66,22 @@ const MEASURE_STYLE: CSSProperties = { visibility: 'hidden', left: 0, top: 0 }
  * @returns the trigger and, while open, the two-level menu.
  */
 export function ModelSelect(
-  { locked, available, directory, load, select, t }:
+  { locked, available, directory, load, select, preferences, setGroupBy, t }:
   ModelSelectInjected & { locked: boolean } & PropsLocale<'model'>,
 ) {
   const state = useSyncExternalStore(
     fn => directory.subscribe(fn),
     () => directory.getSnapshot(),
   )
+  const preferenceSource = preferences ?? NO_PREFERENCES
+  const preferenceState = useSyncExternalStore(
+    fn => preferenceSource.subscribe(fn),
+    () => preferenceSource.getSnapshot(),
+  )
   const [open, setOpen] = useState(false)
   const [pane, setPane] = useState<Pane>('root')
+  const [query, setQuery] = useState('')
+  const searchRef = useRef<HTMLInputElement | null>(null)
   // The in-menu error strip serves catalog loads (its Retry re-runs the
   // load); a rejected SELECTION announces through the transient toast
   // instead, so the strip renders only while the latest failure-capable
@@ -111,6 +132,16 @@ export function ModelSelect(
       })),
     ], [reasoning, t])
   const busy = state.status === 'selecting'
+  const autoLabel = t('auto.label')
+  const view = useMemo(() => buildPickerView({
+    current: state.current,
+    defaultSelection: state.defaultSelection,
+    groups: state.groups,
+    preferences: pickerPreferencesOf(preferenceState),
+    query,
+    autoLabel,
+  }), [state.current, state.defaultSelection, state.groups, preferenceState, query, autoLabel])
+  const shownRows = pickerRows(view)
 
   const reload = (): void => {
     lastActionRef.current = 'load'
@@ -199,6 +230,7 @@ export function ModelSelect(
   const close = (restoreFocus = false): void => {
     setOpen(false)
     setPane('root')
+    setQuery('')
     if (restoreFocus) queueMicrotask(() => { triggerRef.current?.focus() })
   }
 
@@ -210,6 +242,7 @@ export function ModelSelect(
   /** Leave a drilled pane for the root one, handing the keyboard back to its cell. */
   const back = (from: Exclude<Pane, 'root'>): void => {
     paneFocus.current = from
+    setQuery('')
     setPane('root')
   }
 
@@ -229,12 +262,35 @@ export function ModelSelect(
   const onRootKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Escape' && open) {
       event.preventDefault()
+      // A non-empty search clears first, keeping the keyboard in the field.
+      if (pane === 'model' && query !== '') {
+        setQuery('')
+        searchRef.current?.focus()
+        return
+      }
       // Escape backs out of a drilled pane first, then closes.
       if (pane !== 'root') back(pane)
       else close(true)
       return
     }
     if (!open) return
+    const inSearch = event.target === searchRef.current
+    // Type-ahead: a printable key typed on a row of the model pane lands in
+    // the search field, so typing filters without first reaching for it.
+    // Space stays the row's own activation key.
+    if (pane === 'model' && !inSearch && event.key.length === 1 && event.key !== ' '
+      && !event.ctrlKey && !event.metaKey && !event.altKey && searchRef.current !== null) {
+      event.preventDefault()
+      setQuery(previous => previous + event.key)
+      searchRef.current.focus()
+      return
+    }
+    // Enter in a non-empty search settles the first match.
+    if (inSearch && event.key === 'Enter') {
+      event.preventDefault()
+      if (query.trim() !== '') itemRefs.current.find(item => item !== null && !item.disabled)?.click()
+      return
+    }
     // Tab settles like Enter and Shift+Tab leaves like Escape, so the menu's
     // keys mean what they mean in the composer. Both are consumed: the card
     // keeps the browser's focus traversal out while it is open.
@@ -256,7 +312,7 @@ export function ModelSelect(
         focused.click()
         return
       }
-      if (focused !== triggerRef.current) return
+      if (focused !== triggerRef.current && focused !== searchRef.current) return
       event.preventDefault()
       const checked = menuRef.current?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]:not([disabled])')
       ;(checked ?? rows.find(item => !item.disabled))?.focus()
@@ -341,6 +397,46 @@ export function ModelSelect(
     return (node: HTMLButtonElement | null) => { itemRefs.current[at] = node }
   }
 
+  const groupTitle = (title: PickerGroupTitle): string => title.kind === 'tier'
+    ? t(`tier.${title.tier}`)
+    : title.name
+
+  const renderRow = (row: PickerRow) => {
+    const auto = row.kind === 'auto'
+    const label = auto ? autoLabel : row.name
+    return (
+      <button
+        ref={itemRef()}
+        type="button"
+        role="menuitemradio"
+        aria-checked={row.checked}
+        className={clsx(css.option, row.checked && css.selected)}
+        key={row.key}
+        title={auto ? `${autoLabel} · ${row.name}` : row.name}
+        disabled={busy}
+        // Auto carries the default's effort; a model row keeps today's
+        // provider/model pair so the Host resolves the model's own default.
+        onClick={() => { choose(auto ? row.selection : { provider: row.providerId, model: row.selection.model }) }}
+      >
+        <span className={css.optionCopy}>
+          <span className={css.modelName}>{label}</span>
+          {auto && <span className={css.optionDetail}>{t('auto.detail', { model: row.name })}</span>}
+        </span>
+        {(row.badges.length > 0 || row.notInList) && (
+          <span className={css.markers}>
+            {row.badges.map(badge => (
+              <span className={css.badge} key={badge}>{t(`badge.${badge}`)}</span>
+            ))}
+            {row.notInList && <span className={css.notInList}>{t('row.notInList')}</span>}
+          </span>
+        )}
+        <span className={css.check}>
+          {row.checked ? <IconCheckOutlineRegular /> : null}
+        </span>
+      </button>
+    )
+  }
+
   return (
     <div
       ref={rootRef}
@@ -423,40 +519,51 @@ export function ModelSelect(
                   <button type="button" className={css.retry} onClick={reload}>{t('retry')}</button>
                 </div>
               ))}
+              <div className={css.paneHeader}>
+                <input
+                  ref={searchRef}
+                  type="search"
+                  className={css.search}
+                  placeholder={t('search.placeholder')}
+                  aria-label={t('search.aria')}
+                  value={query}
+                  onChange={(event) => { setQuery(event.target.value) }}
+                />
+                {view.groupBy !== null && setGroupBy !== undefined && (
+                  <div className={css.switcher} role="group" aria-label={t('groupBy.aria')}>
+                    {GROUP_BY_CHOICES.map(choice => (
+                      <button
+                        key={choice}
+                        type="button"
+                        className={clsx(css.segment, view.groupBy === choice && css.segmentActive)}
+                        aria-pressed={view.groupBy === choice}
+                        onClick={() => { if (view.groupBy !== choice) setGroupBy(choice) }}
+                      >
+                        {t(choice === 'maker' ? 'groupBy.maker' : 'groupBy.tier')}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div className={clsx(css.groups, 'scrollable')}>
-                {state.groups.map((group) => {
-                  const headingId = `${id}-${group.id}`
+                {view.auto !== null && (
+                  <section role="group" aria-label={autoLabel} className={css.group}>
+                    {renderRow(view.auto)}
+                  </section>
+                )}
+                {view.groups.map((group) => {
+                  const headingId = `${id}-${group.key}`
                   return (
-                    <section role="group" aria-labelledby={headingId} className={css.group} key={group.id}>
-                      <div className={css.groupTitle} id={headingId}>{group.name}</div>
-                      {group.models.map((model) => {
-                        const selected = state.current?.provider === group.id && state.current.model === model.id
-                        return (
-                          <button
-                            ref={itemRef()}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={selected}
-                            className={clsx(css.option, selected && css.selected)}
-                            key={model.id}
-                            title={model.name}
-                            disabled={busy}
-                            onClick={() => { choose({ provider: group.id, model: model.id }) }}
-                          >
-                            <span className={css.optionCopy}>
-                              <span className={css.modelName}>{model.name}</span>
-                            </span>
-                            <span className={css.check}>
-                              {selected ? <IconCheckOutlineRegular /> : null}
-                            </span>
-                          </button>
-                        )
-                      })}
+                    <section role="group" aria-labelledby={headingId} className={css.group} key={group.key}>
+                      <div className={css.groupTitle} id={headingId}>{groupTitle(group.title)}</div>
+                      {group.rows.map(row => renderRow(row))}
                     </section>
                   )
                 })}
               </div>
-              {state.status === 'ready' && choices.length === 0 && (
+              {view.addModelsHint && <div className={css.hint}>{t('hint.addModels')}</div>}
+              {view.noMatch && <div className={css.empty}>{t('empty.noMatch')}</div>}
+              {state.status === 'ready' && query === '' && shownRows.length === 0 && (
                 <div className={css.empty}>{t('empty.models')}</div>
               )}
             </>

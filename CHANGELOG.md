@@ -5,6 +5,16 @@ All notable changes to Nexus Harness will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-16
+
+### 🧭 Model Preferences & Searchable Model Picker
+
+- **Settings → Config (`ui-settings-config`)**: New collapsible-tab settings section with a `settings.config.tab` slot; first tab is **Model Preferences** — a filterable, sortable comparison table of the live OpenRouter catalog (price per 1M tokens, context, max output, input types, reasoning, release date, tier and badges). Tick models to show them in the chat picker.
+- **OpenRouter catalog service (`host/model-preferences`)**: Host fetch of the public OpenRouter model list with 24h cache, last-good offline fallback, 16 MiB bound, 60s failure backoff, and the `model-preferences` settings namespace.
+- **Model supplements seam (`llm-pi-ai`)**: Ticked OpenRouter models outside pi-ai's bundled catalog are now servable; unticked models stay retained so chats using them keep working.
+- **Model picker (`ui-model-selection`)**: Auto (host default) pinned first, search, grouping by maker or price tier with a persisted switcher, capability badges, and a "Not in your list" marker.
+- **Docs**: README now leads with what Nexus Harness adds and credits DeepSeek Harness upstream; Chinese READMEs for grill-mode and the npm package.
+
 ## [1.1.3] - 2026-11-09
 
 ### 🛡️ Autonomous Orchestration, Subagent Supervision & Provider Resilience

@@ -952,7 +952,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/experimental/nexus-brain-context/src/index.ts:29`](../packages/experimental/nexus-brain-context/src/index.ts)
+Source: [`packages/experimental/nexus-brain-context/src/index.ts:38`](../packages/experimental/nexus-brain-context/src/index.ts)
 
 <a id="deepseek-aidsh-experimental-ptc-runtime-python"></a>
 
@@ -1133,7 +1133,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/experimental/tool-nexus-brain/src/index.ts:44`](../packages/experimental/tool-nexus-brain/src/index.ts)
+Source: [`packages/experimental/tool-nexus-brain/src/index.ts:53`](../packages/experimental/tool-nexus-brain/src/index.ts)
 
 <a id="deepseek-aidsh-file-reference-local"></a>
 
@@ -1209,6 +1209,22 @@ export interface Config {
 ```
 
 Source: [`packages/goal/goal/src/index.ts:172`](../packages/goal/goal/src/index.ts)
+
+<a id="deepseek-aidsh-grill-mode"></a>
+
+## `@deepseek-ai/dsh-grill-mode`
+
+Requires: `tools` · `systemPrompt` · `sessionProjections`
+
+```ts config-catalog
+/** Deployment-owned grill guidance. */
+export interface GrillModeConfig {
+  /** Guidance rendered as the \`grill:policy\` prompt section while grill mode is active. */
+  section?: string
+}
+```
+
+Source: [`packages/plan/grill-mode/src/index.ts:66`](../packages/plan/grill-mode/src/index.ts)
 
 <a id="deepseek-aidsh-headless"></a>
 
@@ -1346,6 +1362,45 @@ export interface Config {
 ```
 
 Source: [`packages/host/frontend-static/src/index.ts:30`](../packages/host/frontend-static/src/index.ts)
+
+<a id="deepseek-aidsh-host-model-preferences"></a>
+
+## `@deepseek-ai/dsh-host-model-preferences`
+
+```ts config-catalog
+/** Host configuration; the volatile fields are the settings form. */
+export interface Config {
+  /** OpenRouter models shown in the chat picker. */
+  visible: Volatile<VisibleModel[]>
+  /** Picker grouping. */
+  groupBy: Volatile<ModelGroupBy>
+  /** Tier boundaries in USD per 1M output tokens. */
+  tiers: Volatile<TierThresholds>
+}
+
+/** One OpenRouter model the user ticked; the name is stored so the picker works offline. */
+export interface VisibleModel {
+  /** OpenRouter model id. */
+  id: string
+  /** Display name captured when the model was ticked. */
+  name: string
+}
+
+/** How the chat picker groups OpenRouter models. */
+export type ModelGroupBy = 'maker' | 'tier'
+
+/** Output-price boundaries (USD per 1M output tokens) between tiers. */
+export interface TierThresholds {
+  /** Below this output price a paid model is `cheap`. */
+  cheapMax: number
+  /** Up to and including this output price a model is `balanced`; above it, `capable`. */
+  balancedMax: number
+}
+```
+
+Depends on: `Volatile` (`@deepseek-ai/cordis`)
+
+Source: [`packages/host/model-preferences/src/index.ts:57`](../packages/host/model-preferences/src/index.ts)
 
 <a id="deepseek-aidsh-host-open-in-app"></a>
 
@@ -1495,6 +1550,8 @@ Requires: `llm`
  * reasoning effort resolves to `high`.
  */
 export interface Config {
+  /** Whether this provider route is active and available for model routing (default true). */
+  enabled: Volatile<boolean>
   /** Credential reference (environment-variable name) resolved per request; defaults to `DEEPSEEK_API_KEY`. */
   apiKeyEnv: Volatile<string>
   /** Endpoint base; falls back to $DEEPSEEK_BASE_URL from a trusted environment layer, then the public API. */
@@ -1589,6 +1646,12 @@ export interface Config {
 
 /** Configuration for one pi-ai provider route; the `providers` dict key IS the route. */
 export interface PiAiProviderProfile {
+  /**
+   * Whether this provider route is active and available for model routing.
+   * Defaults to true. Disabling it retains its configuration while excluding
+   * it from available routes.
+   */
+  enabled?: boolean
   /** Credential reference (environment-variable name) resolved per request through `ctx.credentials`. */
   apiKeyEnv?: string
   /** Name shown by configuration surfaces; defaults to the route key. */
@@ -1616,6 +1679,14 @@ export interface PiAiProviderProfile {
    * model the catalog does not describe is refused rather than skipped.
    */
   modelOverrides?: Record<string, PiAiModelOverride>
+  /**
+   * Ordered fallback model ids on this provider route. When a request fails
+   * before emitting assistant output with an unrecoverable provider, credit,
+   * or model error (such as HTTP 402 below a usable token floor or HTTP 404
+   * model not found), the adapter transparently retries with the first
+   * available fallback model.
+   */
+  fallbackModels?: readonly string[]
   /**
    * pi-ai wire-compatibility switches defaulting every model on this route
    * whose protocol declares them; each model's own `compat` overrides per
@@ -1843,7 +1914,7 @@ export type PiAiThinkingTokenBudgetField = NonNullable<OpenAICompletionsCompat['
 
 Depends on: `Api` (`@earendil-works/pi-ai`) · `CacheRetention` (`@earendil-works/pi-ai`) · `Model` (`@earendil-works/pi-ai`) · `ModelThinkingLevel` (`@earendil-works/pi-ai`) · `OpenAICompletionsCompat` (`@earendil-works/pi-ai`) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · `ThinkingBudgets` (`@earendil-works/pi-ai`) · `Transport` (`@earendil-works/pi-ai`) · `Volatile` (`@deepseek-ai/cordis`)
 
-Source: [`packages/llm/llm-pi-ai/src/config.ts:222`](../packages/llm/llm-pi-ai/src/config.ts)
+Source: [`packages/llm/llm-pi-ai/src/config.ts:241`](../packages/llm/llm-pi-ai/src/config.ts)
 
 <a id="deepseek-aidsh-llm-replay"></a>
 
@@ -4185,6 +4256,8 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@deepseek-ai/dsh-client-ui-layout` ([`packages/client/ui-layout/src/index.ts`](../packages/client/ui-layout/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-message-feedback` ([`packages/client/ui-message-feedback/src/index.ts`](../packages/client/ui-message-feedback/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-model-selection` ([`packages/client/ui-model-selection/src/index.ts`](../packages/client/ui-model-selection/src/index.ts))
+- `@deepseek-ai/dsh-client-ui-nexus-brain-indicator` ([`packages/client/ui-nexus-brain-indicator/src/index.ts`](../packages/client/ui-nexus-brain-indicator/src/index.ts))
+- `@deepseek-ai/dsh-client-ui-nexus-setup` ([`packages/client/ui-nexus-setup/src/index.ts`](../packages/client/ui-nexus-setup/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-open-in-app` ([`packages/client/ui-open-in-app/src/index.ts`](../packages/client/ui-open-in-app/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-permission-presets` ([`packages/client/ui-permission-presets/src/index.ts`](../packages/client/ui-permission-presets/src/index.ts))
 - `@deepseek-ai/dsh-client-ui-plan` ([`packages/client/ui-plan/src/index.ts`](../packages/client/ui-plan/src/index.ts))
@@ -4230,6 +4303,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@deepseek-ai/dsh-goal-round-driver` — requires `agents` · `goals` · `sessions` ([`packages/goal/goal-round-driver/src/index.ts`](../packages/goal/goal-round-driver/src/index.ts))
 - `@deepseek-ai/dsh-host-directory-picker-auto` — requires `webServer` · `loader` ([`packages/host/directory-picker-auto/src/index.ts`](../packages/host/directory-picker-auto/src/index.ts))
 - `@deepseek-ai/dsh-host-directory-picker-native` ([`packages/host/directory-picker-native/src/index.ts`](../packages/host/directory-picker-native/src/index.ts))
+- `@deepseek-ai/dsh-host-nexus-setup` — requires `webServer` · `connection` ([`packages/host/nexus-setup/src/index.ts`](../packages/host/nexus-setup/src/index.ts))
 - `@deepseek-ai/dsh-host-plugin-inventory` — requires `loader` ([`packages/host/plugin-inventory/src/index.ts`](../packages/host/plugin-inventory/src/index.ts))
 - `@deepseek-ai/dsh-llm` ([`packages/llm/llm/src/index.ts`](../packages/llm/llm/src/index.ts))
 - `@deepseek-ai/dsh-lsp` ([`packages/lsp/lsp/src/index.ts`](../packages/lsp/lsp/src/index.ts))

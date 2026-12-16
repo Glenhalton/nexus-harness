@@ -47,6 +47,12 @@
     - id: subagent-model-selection-settings
       name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
 
+    # Chat model preferences (the Model Preferences settings tab and the
+    # picker's curated OpenRouter list) plus the live OpenRouter catalog
+    # Remote; also supplements the openrouter route with ticked model ids.
+    - id: model-preferences
+      name: '@deepseek-ai/dsh-host-model-preferences'
+
     - id: message-feedback
       name: '@deepseek-ai/dsh-message-feedback'
       config:
@@ -393,6 +399,12 @@
     # are the companion rows below.
     - id: ui-settings-plugins
       name: '@deepseek-ai/dsh-client-ui-settings-plugins'
+
+    # The Config settings section: collapsible tabs other plugins add to, and
+    # the Model Preferences tab over the model-preferences namespace (shown
+    # while the Host serves it) and the OpenRouter catalog Remote.
+    - id: ui-settings-config
+      name: '@deepseek-ai/dsh-client-ui-settings-config'
 
     # The official settings pages: one companion package per host-plane
     # namespace, each registering its page into the Plugins page while the

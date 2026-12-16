@@ -38,6 +38,7 @@ import type {
   PiAiModality,
   PiAiModelOverride,
   PiAiModelProfile,
+  PiAiModelSupplement,
   PiAiReasoningEfforts,
   RouteCatalog,
 } from './catalog.ts'
@@ -425,11 +426,13 @@ function assertValidHeaders(provider: string, headers: Readonly<Record<string, s
  * routes. An omitted dict resolves to the empty, dormant route set.
  * @param providers - configured provider profiles keyed by route.
  * @param validation - writes require a complete catalog; stored reads retain catalog diagnostics.
+ * @param supplements - contributed model ids per route, added beside an installed catalog the route serves unnarrowed.
  * @returns validated profiles in configuration order.
  */
 export function resolveProfiles(
   providers: Readonly<Record<string, PiAiProviderProfile>> | undefined,
   validation: 'strict' | 'deferred' = 'strict',
+  supplements?: ReadonlyMap<string, readonly PiAiModelSupplement[]>,
 ): Map<string, ResolvedPiAiProviderProfile> {
   if (Array.isArray(providers)) {
     throw new Error('llm-pi-ai: providers is now a dict keyed by provider route, not an array of profiles')
@@ -492,6 +495,7 @@ export function resolveProfiles(
     let catalog: RouteCatalog | undefined
     let piProvider: Provider | undefined
     let catalogError: string | undefined
+    const supplementalModels = supplements?.get(provider)
     try {
       catalog = resolveRouteModels({
         provider,
@@ -503,6 +507,7 @@ export function resolveProfiles(
         defaultInput,
         defaultContextWindow: source.defaultContextWindow ?? DEFAULT_CONTEXT_WINDOW,
         defaultMaxTokens: source.defaultMaxTokens ?? DEFAULT_MAX_TOKENS,
+        ...supplementalModels === undefined ? {} : { supplementalModels },
       }, validation)
       catalogError = catalog.modelErrors.values().next().value
       piProvider = buildProvider({

@@ -3,7 +3,7 @@ nexus_doc: true
 id: "plans_index"
 title: "NEXUS Plans Dashboard"
 status: auto
-generated_at: "2026-10-05"
+generated_at: "2026-12-16"
 ---
 
 # Plans Dashboard
@@ -26,6 +26,8 @@ generated_at: "2026-10-05"
 
 | ID | Title | Status | Owner | Updated | Phase |
 |----|-------|--------|-------|---------|-------|
+| [`nexus-cloud-phase-1-invite-only-beta`](./nexus-cloud-phase-1-invite-only-beta.md) | Nexus Cloud phase 1 invite-only beta | 📝 draft | unassigned | 2026-12-16 | feature-delivery |
+| [`rebrand-harness-readme-lead-with-nexus-additions-credit-deepseek-upstream`](./rebrand-harness-readme-lead-with-nexus-additions-credit-deepseek-upstream.md) | Rebrand harness README: lead with Nexus additions, credit DeepSeek upstream | 📝 draft | unassigned | 2026-12-16 | maintenance |
 | [`code-signing-and-notarization-credentials`](./code-signing-and-notarization-credentials.md) | Code signing and notarization credentials | 📝 draft | user | 2026-10-03 | maintenance |
 
 ## Blocked
@@ -38,6 +40,7 @@ generated_at: "2026-10-05"
 
 | ID | Title | Status | Owner | Updated | Phase |
 |----|-------|--------|-------|---------|-------|
+| [`model-preferences-and-searchable-model-picker`](./model-preferences-and-searchable-model-picker.md) | Model preferences and searchable model picker | ✅ done | unassigned | 2026-12-16 | feature-delivery |
 | [`desktop-app-rebrand-release-pipeline-and-nexus-on-path`](./desktop-app-rebrand-release-pipeline-and-nexus-on-path.md) | Desktop app rebrand, release pipeline, and nexus on PATH | ✅ done | nexus-implementer | 2026-10-05 | feature-delivery |
 | [`in-app-onboarding-for-non-technical-users`](./in-app-onboarding-for-non-technical-users.md) | In-app onboarding for non-technical users | ✅ done | nexus-implementer | 2026-10-05 | feature-delivery |
 | [`slim-the-npm-harness-package-and-expose-nexus-bin`](./slim-the-npm-harness-package-and-expose-nexus-bin.md) | Slim the npm harness package and expose nexus bin | ✅ done | nexus-implementer | 2026-10-05 | refactor |

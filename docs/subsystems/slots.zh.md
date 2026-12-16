@@ -131,7 +131,8 @@ root
 │        ├─ settings.general.item
 │        ├─ settings.models.provider-card
 │        ├─ settings.models.footer
-│        └─ settings.plugins.tab
+│        ├─ settings.plugins.tab
+│        └─ settings.config.tab
 ├─ main
 │  ├─ plugins.item
 │  ├─ plugins.bundle.config

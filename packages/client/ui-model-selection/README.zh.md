@@ -27,6 +27,8 @@ Web GUI 允许用户通过 `/model` 弹窗或 composer 模型控件切换既有�
 
 与 `ui-conversation` 及命令包一起挂载本插件；composer 随即在待处理指示器旁显示模型位，`/model` 则以弹窗打开同一份目录。模型位菜单打开期间，`↑`／`↓` 在所显示面板的行间移动焦点，`Tab` 选定聚焦行，Escape 与 `Shift+Tab` 先退出已下钻的面板，否则关闭并回到触发器。下钻落在正在使用的那一行，返回则落在打开该面板的格子上。当确切提供方／模型对仍在已公布分组中时，两个界面都显示 Host 报告的当前选择；目录行缺席时，可路由的选择保持不变，触发器提示 `Select model`。
 
+模型面板在各行之上提供一个搜索框。它按模型名称、id 与厂商（OpenRouter 以外为提供方名称）筛选所有分组，隐藏筛空的分组，全部不匹配时显示 `No models match`。下钻仍落在正在使用的那一行而非搜索框；在行上键入的可打印字符会进入搜索框，在搜索框按 `↑`／`↓` 从近端进入所显示的行，在搜索框按 Tab 落在正在使用的值上，在非空搜索框按 Enter 选定第一个匹配项。Escape 先清空非空的查询并让键盘留在搜索框，之后照旧退出。离开该面板或关闭菜单会清空查询。
+
 鼠标选择沿用浏览器原生点击及其取消行为；仅按下按钮不会选定。打开菜单时聚焦触发按钮，再次点击触发按钮会关闭菜单并把焦点还给它。等待选择结果时，焦点停在触发按钮；选择被拒绝后菜单保持打开，Tab 可回到当前选中的行。
 
 ### 模型与推理强度
@@ -34,6 +36,18 @@ Web GUI 允许用户通过 `/model` 弹窗或 composer 模型控件切换既有�
 模型按提供方分组。composer 菜单只显示模型与推理强度名称。`/model` 弹窗显示提供方名称与目录说明；其中两个内置 DeepSeek 模型的说明使用当前语言，外部提供方说明保持原文。弹窗应用所选模型的默认推理强度；composer 随后可以选择任一已公布的推理强度。适配器没有推理元数据时不显示 Effort 行；不存在任意推理强度输入。
 
 展开的控件无法排在同一行时，composer 将模型与推理强度文字替换为模型图标；空间足够后恢复文字。触发器的无障碍名称、提示和菜单仍提供完整选择。
+
+### 模型偏好
+
+当 Host 提供 [dsh-host-model-preferences](../../host/model-preferences/README.zh.md) 的 `model-preferences` 命名空间（经 `ctx.configForms` 读取）时，两个入口都应用它；没有该命名空间或没有设置提供方时，二者保持上文按提供方分组的列表，新增的只有搜索。
+
+- **Auto** 固定在首位，选择 Host 默认模型（`ModelCatalog.default`）及该模型的默认推理强度；第二行写明默认模型。会话使用默认提供方／模型时，Auto 是被勾选的行，因此同一时刻只有一行被勾选。触发器仍显示具体模型与推理强度，因为使用默认值的会话实际运行的仍是那个模型。
+- **可见性** 只作用于 `openrouter` 路由：显示 Host 列出的已勾选 `visible` id，并去掉 OpenRouter 实时列表已不再包含的 id。其他路由（DeepSeek、Ollama、自定义）列出全部模型。比 pi-ai 安装目录更新的已勾选 id 经偏好服务的路由补充进入 Host 分组，选择器无需自行补行。未勾选的会话模型留在其分组中并保持勾选，带有淡色的 `Not in your list` 标记；选择绝不会自行改变。即使 Host 分组完全没有列出会话正在使用的 OpenRouter 模型，选择器仍会在其厂商或档位分组中渲染这一行，名称取自保存的勾选、实时列表或 id。
+- **分组** 依照 `groupBy`。`maker`（默认）按 id 中的厂商对 OpenRouter 行分组并按字母排序；`tier` 按输出价格与保存的阈值把它们分为 Free、Fast & cheap、Balanced 与 Most capable。其他路由按 Host 顺序保留各自的提供方分组。composer 的模型面板带有写入 `groupBy` 的 `Maker | Tier` 切换器。
+- **徽标**——Vision、Reasoning、Long context——来自 OpenRouter 列表（`modelPreferences/catalog`）。没有该列表时不显示徽标，所有 OpenRouter 行归入 Most capable。
+- **未勾选任何模型** 时显示 Auto、其他路由，以及 `Add models in Settings → Config` 提示。
+
+`/model` 弹窗保留其外壳：以相同顺序列出相同的行，Auto 在首位，每行的详情包含分组标题（提供方、厂商或档位）、说明、徽标与标记，因此外壳自带的搜索也能找到厂商。弹窗没有切换器。
 
 ### 不可路由的会话
 
@@ -54,6 +68,8 @@ Web GUI 允许用户通过 `/model` 弹窗或 composer 模型控件切换既有�
 <summary>实现细节——点击展开</summary>
 
 两个入口共用一份由 `ModelDirectoryResolver`（`ctx.modelDirectories`）持有的会话级目录：`/model` popupSelect 贡献项（经 `ctx.commandUi` 注册）与 composer 的具名 `conversation.input.model` 位都经 `session.models` 加载会话的建议目录、经 `session.selectModel` 通过同一个 `ModelDirectory` 实例提交，因此任一入口所做的切换正是另一个入口接下来显示的。目录加载与选择共享一个代次计数器，旧响应不会覆盖新结果；连接重置丢弃所有常驻投影，并在显示前重新拉取 Host 恢复的选择。目录按会话惰性解析，随会话作用域一并 dispose（资源释放）；已寻址 subagent 会话不公开任一入口。每份常驻目录都会直接在转发的 `llm/adapters-updated` 与 `settings/document-updated` owner 事件上重拉。
+
+插件持有一个 `ModelPreferencesSource`（`src/client/preferences.ts`）。`configForms` 存在期间它绑定 `model-preferences` 表单，`remote.modelPreferences` 存在期间它绑定 OpenRouter 列表；命名空间被提供时，它每个 Host 代次加载一次列表，加载失败或为空时视为已结束：表单同步不会再次读取，只有下次打开菜单或连接重置才会再读一次（Host 本身在获取失败后的一分钟内也不会为非强制读取发请求）。`buildPickerView`（`src/client/view-model.ts`）是两个入口共同渲染的唯一纯投影：Auto、可见性过滤、按厂商或档位分组、徽标与搜索。
 
 </details>
 
@@ -89,6 +105,7 @@ Web GUI 允许用户通过 `/model` 弹窗或 composer 模型控件切换既有�
 
 - **无创建期或已寻址 subagent 选择**——两个入口都要求既有普通会话的 agent（智能体）；没有可纳入会话创建的草稿阶段模型选择，subagent 继续执行也有意不公开独立的模型选择约定。
 - **目录名仅供呈现**——选择与持久化使用提供方／模型／推理强度 id；目录查询或确切模型元数据查询失败的提供方以不可选失败行列出，重新加载前保持原样。
+- **弹窗保留外壳的搜索与 Escape**——`/model` 使用外壳对标签与详情的子串匹配，Escape 立即关闭；清空查询的 Escape、分词搜索与分组切换器属于 composer 菜单。
 - **不能任意输入推理强度**——composer 仅提供确切模型由适配器公布的推理强度；适配器没有推理元数据时不显示 Effort 行。
 
 <a id="dev-note"></a>

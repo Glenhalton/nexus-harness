@@ -66,7 +66,8 @@ import type {} from '@deepseek-ai/dsh-fs'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { PiAiAdapter } from './adapter.ts'
 import { authContextFrom, credentialStoreFrom } from './auth.ts'
-import { catalogProviderIds } from './catalog.ts'
+import { catalogProviderIds, PI_AI_MODEL_SUPPLEMENTS_SERVICE } from './catalog.ts'
+import type { PiAiModelSupplement, PiAiModelSupplements } from './catalog.ts'
 import { assertServiceable, Config, resolveProfiles } from './config.ts'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { discoverModels } from './discovery.ts'
@@ -88,6 +89,8 @@ export type {
   ResolvedPiAiProviderProfile,
 } from './config.ts'
 export { recordKeyFor } from './auth.ts'
+export { PI_AI_MODEL_SUPPLEMENTS_SERVICE } from './catalog.ts'
+export type { PiAiModelSupplement, PiAiModelSupplements, PiAiModelSupplementsServiceName } from './catalog.ts'
 export { supportedProtocols } from './provider.ts'
 
 export const name = 'llm-pi-ai'
@@ -146,12 +149,26 @@ function directoryEntries(
   return [...entries.values()]
 }
 
+/** Whether an optional service value is a {@link PiAiModelSupplements} provider; anything else is ignored. */
+function isSupplementsProvider(value: unknown): value is PiAiModelSupplements {
+  return typeof value === 'object' && value !== null
+    && typeof (value as { readonly snapshot?: unknown }).snapshot === 'function'
+}
+
 /** Register one generic pi-ai adapter for all configured provider routes. */
 export function apply(ctx: Context, config: Config): void {
   ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
   const settingsNs = ctx.fiber.entry?.options.id ?? NS
   let lastRaw: ReturnType<Config['providers']['get']> | undefined
+  let lastSupplements: ReadonlyMap<string, readonly PiAiModelSupplement[]> | undefined
   let memoized: ReadonlyMap<string, ResolvedPiAiProviderProfile> | undefined
+  /** Ids another Host plugin contributes beside installed catalogs; read per call, keyed by snapshot identity. */
+  const supplements = (): ReadonlyMap<string, readonly PiAiModelSupplement[]> | undefined => {
+    // The seam is an optional, untyped-by-Context service: no Context merge,
+    // so mounting this adapter adds no Typert surface.
+    const supplier: unknown = ctx.get(PI_AI_MODEL_SUPPLEMENTS_SERVICE)
+    return isSupplementsProvider(supplier) ? supplier.snapshot() : undefined
+  }
   /**
    * The resolved profiles for the current configuration, memoized by the raw
    * snapshot's identity — which is also what makes the adapter's own snapshot
@@ -163,9 +180,15 @@ export function apply(ctx: Context, config: Config): void {
    */
   const profiles = (): ReadonlyMap<string, ResolvedPiAiProviderProfile> => {
     const raw = config.providers.get()
-    if (raw === lastRaw && memoized !== undefined) return memoized
-    const next = resolveProfiles(structuredClone(raw) as import('./config.ts').Options['providers'], 'deferred')
+    const supplemental = supplements()
+    if (raw === lastRaw && supplemental === lastSupplements && memoized !== undefined) return memoized
+    const next = resolveProfiles(
+      structuredClone(raw) as import('./config.ts').Options['providers'],
+      'deferred',
+      supplemental,
+    )
     lastRaw = raw
+    lastSupplements = supplemental
     memoized = next
     return next
   }

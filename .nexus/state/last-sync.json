@@ -1,10 +1,10 @@
 {
-  "capturedAt": "2026-10-05T17:18:03.761Z",
+  "capturedAt": "2026-12-16T15:54:34.157Z",
   "git": {
-    "branch": "master",
+    "branch": "feat/model-preferences",
     "isDirty": true,
-    "lastCommit": "b32103d9be — docs(knowledge): record the verified nexus command handoff between CLI and harness · Glenhalton · 44 seconds ago",
-    "aheadOfMain": 0
+    "lastCommit": "60af4c04bb — fix(docs): restore README run anchors, ship the Chinese README in the npm package, close the model-preferences plan · Glenhalton · 45 minutes ago",
+    "aheadOfMain": 3
   },
   "files": {
     "staleFolders": [

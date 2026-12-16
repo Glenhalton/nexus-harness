@@ -42,6 +42,9 @@
       "path": "../../feedback/message-feedback"
     },
     {
+      "path": "../../host/model-preferences"
+    },
+    {
       "path": "../../host/plugin-inventory"
     },
     {

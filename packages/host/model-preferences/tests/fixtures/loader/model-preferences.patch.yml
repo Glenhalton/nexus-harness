@@ -1,0 +1,19 @@
+# Test-only patch over the shipped headless profile. The model-preferences
+# Host package ships in the web-app bundle; here it is inserted beside the
+# base bundle's llm-pi-ai row, whose openrouter route it supplements. The
+# driver stubs the process fetch, so the OpenRouter listing never leaves the
+# machine.
+- id: headless-startup
+  disabled: true
+
+- id: headless-runner
+  disabled: true
+
+- id: llm-pi-ai
+  config:
+    providers:
+      openrouter: {}
+
+- insert:
+    - id: model-preferences
+      name: '@deepseek-ai/dsh-host-model-preferences'
