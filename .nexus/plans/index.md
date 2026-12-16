@@ -26,6 +26,7 @@ generated_at: "2026-12-16"
 
 | ID | Title | Status | Owner | Updated | Phase |
 |----|-------|--------|-------|---------|-------|
+| [`nexus-cloud-phase-1-invite-only-beta`](./nexus-cloud-phase-1-invite-only-beta.md) | Nexus Cloud phase 1 invite-only beta | 📝 draft | unassigned | 2026-12-16 | feature-delivery |
 | [`rebrand-harness-readme-lead-with-nexus-additions-credit-deepseek-upstream`](./rebrand-harness-readme-lead-with-nexus-additions-credit-deepseek-upstream.md) | Rebrand harness README: lead with Nexus additions, credit DeepSeek upstream | 📝 draft | unassigned | 2026-12-16 | maintenance |
 | [`code-signing-and-notarization-credentials`](./code-signing-and-notarization-credentials.md) | Code signing and notarization credentials | 📝 draft | user | 2026-10-03 | maintenance |
 

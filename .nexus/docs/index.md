@@ -23,11 +23,11 @@ last_updated: "2026-12-16"
 <!-- NEXUS:VITAL_SIGNS:START — managed by `nexus sync` -->
 ## 🩺 Vital Signs (auto)
 
-_Last sync: 2026-12-16T14:44:15.565Z · branch `feat/model-preferences` · 1 commits ahead of main · working tree dirty_
+_Last sync: 2026-12-16T15:54:34.157Z · branch `feat/model-preferences` · 3 commits ahead of main · working tree dirty_
 
 | Sensor | Reading |
 |--------|---------|
-| Last commit | d3378fc778 — feat(models): add Settings → Config with Model Preferences and a searchable, grouped model picker · Glenhalton · 49 seconds ago |
+| Last commit | 60af4c04bb — fix(docs): restore README run anchors, ship the Chinese README in the npm package, close the model-preferences plan · Glenhalton · 45 minutes ago |
 | Tests | not yet measured |
 | Coverage | not collected · M1 sensor adds `vitest --coverage` parsing |
 | Stale folders | src/commands never created · src/utils never created · src/generators never created · tests/e2e never created · tests/unit never created · tests/integration never created |
@@ -40,9 +40,9 @@ _Last sync: 2026-12-16T14:44:15.565Z · branch `feat/model-preferences` · 1 com
 
 **Active Phase:** Phase 3 — Bridge Package Promotion & Production Presets
 **Current Task:** Promote experimental bridge packages (`tool-nexus-brain` and `nexus-brain-context`) and integrate into default Cordis runtime profiles.
-**In Flight:** Model Preferences + searchable model picker (plan `model-preferences-and-searchable-model-picker`) — built and reviewed, awaiting web e2e run.
+**In Flight:** Nexus Cloud (hosted product): roadmap in [`nexus_cloud_roadmap.md`](nexus_cloud_roadmap.md), the source of truth for the hosted product's decisions and phases. Phase 1 plan `nexus-cloud-phase-1-invite-only-beta` is drafted, aligned and not started. Model Preferences shipped on branch `feat/model-preferences` (plan done; web e2e 4/4).
 **Blocked:** None
-**What's Next:** (1) Run the web e2e `apps/web/tests/model-preferences.e2e.ts` (`npx playwright install chromium && pnpm run build && pnpm run test:web`); (2) commit and close the plan. Then: Execution Evidence Pipeline (NEXUS 2.0 Phase 2).
+**What's Next:** (1) Merge `feat/model-preferences`. (2) Nexus Cloud Phase 1: settle the roadmap's Phase 1 open questions (domain, free allowance, machine size and region, OpenRouter monthly reset), then start the plan with the harness `hosted` profile. After that, the Execution Evidence Pipeline (NEXUS 2.0 Phase 2).
 
 ---
 
