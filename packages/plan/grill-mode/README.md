@@ -62,3 +62,36 @@ The package persists one log-only event, `grill/mode`, and the last logged value
 | [`src/types.ts`](src/types.ts) | The `grill` projection-key declaration and `GrillProjection` wire value |
 | [`src/client.ts`](src/client.ts) | Client-namespace re-export of types |
 | [`src/invariant.ts`](src/invariant.ts) | Invariant companion: validates `grill/mode` payload shape |
+
+-----
+
+<a id="model-experience"></a>
+## Model Experience
+
+### Grill policy system prompt
+
+#### What the model sees
+
+While grill mode is active, the model sees the configured `section` text (or the default NEXUS grilling guidance) as the `grill:policy` section, ordered immediately after the plan policy section; inactive mode contributes no text.
+
+#### Token effect
+
+Inactive mode adds no tokens; active mode adds the guidance section to every request.
+
+#### KV Cache effect
+
+The section is stable within grill mode, but entering or leaving changes the system prompt from the `grill:policy` position onward.
+
+### Human command and finish tool
+
+#### What the model sees
+
+`/grill` and `/grill off` stay outside model history. A non-empty topic becomes one user message, `Topic to grill: <topic>`, through `agent.steer()`. The `finish_grilling` tool takes one required `record` string; approval returns a short confirmation, while feedback or a dismissed review returns as a tool error that keeps grill mode active.
+
+#### Token effect
+
+The optional topic message and the `finish_grilling` call and result cost ordinary history tokens; the tool schema is present in every request.
+
+#### KV Cache effect
+
+Topic messages and tool exchanges are append-only conversation growth.

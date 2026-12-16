@@ -1,5 +1,7 @@
 # @nexus-framework/harness
 
+English | [中文](README.zh.md)
+
 > The official AI-Native Execution Harness and Web Interface for the NEXUS Framework.
 
 ## Overview
