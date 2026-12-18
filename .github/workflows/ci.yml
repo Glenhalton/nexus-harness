@@ -29,6 +29,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The web client's version badge comes from DSH_CLIENT_VERSION at build time.
+      - name: Set client build version
+        run: echo "DSH_CLIENT_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+
       - name: Build libraries
         run: pnpm run build:lib
 
@@ -93,6 +97,10 @@ jobs:
       - name: Install dependencies
         if: steps.version.outputs.changed == 'true'
         run: pnpm install --frozen-lockfile
+
+      - name: Set client build version
+        if: steps.version.outputs.changed == 'true'
+        run: echo "DSH_CLIENT_VERSION=${{ steps.version.outputs.current }}" >> "$GITHUB_ENV"
 
       - name: Build and Package
         if: steps.version.outputs.changed == 'true'

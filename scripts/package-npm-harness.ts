@@ -644,9 +644,27 @@ function directorySize(dir: string): number {
   return bytes
 }
 
+/**
+ * Require the client build to have carried the harness version. The web client shows
+ * `DSH_CLIENT_VERSION` as its version badge; `build:lib` and `build:web` read it from
+ * the environment, so a build without it ships an unversioned badge.
+ * @param environment - environment the build and packaging ran with.
+ * @param version - harness version being packaged.
+ */
+export function assertClientBuildVersion(environment: NodeJS.ProcessEnv, version: string): void {
+  const built = environment.DSH_CLIENT_VERSION
+  if (built === undefined || built.replace(/^v/u, '') !== version) {
+    throw new Error(
+      `DSH_CLIENT_VERSION is ${built === undefined ? 'not set' : JSON.stringify(built)} but the harness version is ${version}. `
+      + `Build and package with DSH_CLIENT_VERSION=${version} so the web client shows the right version.`,
+    )
+  }
+}
+
 /** Package the npm distribution into apps/nexus-harness. */
 export async function packageHarness(): Promise<void> {
   console.log(`Packaging ${HARNESS_PACKAGE_NAME}...`)
+  assertClientBuildVersion(process.env, HARNESS_VERSION)
 
   // 1. Built inputs must exist: lib/ from build:lib, apps/web/dist from build:web.
   if (!existsSync(join(REPO_ROOT, 'apps', 'web', 'dist', 'index.html'))) {

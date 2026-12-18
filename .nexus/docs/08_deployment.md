@@ -95,7 +95,8 @@ pnpm install
 node ./node_modules/typescript/bin/tsc -b tsconfig.host.json && npx tsc -b tsconfig.client.json
 npx vitest run packages/experimental/tool-nexus-brain packages/experimental/nexus-brain-context packages/host/nexus-setup packages/client/ui-nexus-setup packages/client/ui-nexus-brain-indicator scripts/package-npm-harness.spec.ts
 # HARNESS_VERSION in scripts/package-npm-harness.ts and root package.json "version" are already 1.1.0
-pnpm run build:lib && pnpm run package:harness
+export DSH_CLIENT_VERSION=$(node -p "require('./package.json').version")   # web badge version; package:harness refuses to run without it
+pnpm run build:lib && pnpm run build:web && pnpm run package:harness
 cd apps/nexus-harness && npm pack && npm i -g --prefix "$(mktemp -d)" ./nexus-framework-harness-1.1.0.tgz   # smoke: nexus --version, nexus-code --help
 git commit -am "chore(release): build harness 1.1.0 against NEXUS CLI 2.0.0" && git push
 npm publish --access public

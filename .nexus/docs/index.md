@@ -139,3 +139,4 @@ _Last sync: 2026-12-16T15:54:34.157Z · branch `feat/model-preferences` · 3 com
 - 2026-10-05 — ✅ Completed plan `in-app-onboarding-for-non-technical-users`: In-app onboarding for non-technical users
 
 - 2026-12-16 — ✅ Completed plan `model-preferences-and-searchable-model-picker`: Model preferences and searchable model picker
+- 2026-12-18 — ✅ Web version badge fix for 1.2.1: CI builds with DSH_CLIENT_VERSION from package.json, package:harness refuses to package without it (assertClientBuildVersion), en fallback 'v1.1.1' → 'Preview'. Local CI-equivalent build verified the packaged client carries 1.2.1.

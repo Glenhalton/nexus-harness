@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 🔧 Fixes
 
 - **`--version` reports the harness version**: `nexus-harness --version` (and `nexus-code`, `harness`, `dsh`, with `-V`/`-v`) now prints the `@nexus-framework/harness` package version instead of the bundled upstream runtime version (`0.1.7-rc.1`). The runtime's own version is unchanged because plugin compatibility checks depend on it.
+- **Web version badge shows the real version**: the welcome screen showed `v1.1.1` on every npm release, because the release build never set `DSH_CLIENT_VERSION` and the English fallback was a hardcoded `v1.1.1`. CI now builds with `DSH_CLIENT_VERSION` set to the harness version, `package:harness` refuses to package without it, and the fallback is `Preview`.
 
 ## [1.2.0] - 2026-12-16
 

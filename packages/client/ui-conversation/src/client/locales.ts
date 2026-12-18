@@ -425,7 +425,7 @@ export const en = {
   'settings.enter.queue': 'Queue',
   'settings.enter.steer': 'Steer',
   'hero.headline': 'Nexus Harness',
-  'hero.preview': process.env.DSH_CLIENT_VERSION ? (process.env.DSH_CLIENT_VERSION.startsWith('v') ? process.env.DSH_CLIENT_VERSION : `v${process.env.DSH_CLIENT_VERSION}`) : 'v1.1.1',
+  'hero.preview': process.env.DSH_CLIENT_VERSION ? (process.env.DSH_CLIENT_VERSION.startsWith('v') ? process.env.DSH_CLIENT_VERSION : `v${process.env.DSH_CLIENT_VERSION}`) : 'Preview',
   'hero.chooseWorkspace': 'Choose workspace',
   'session.hierarchy': 'Session hierarchy',
   'todo.title': 'To-dos',

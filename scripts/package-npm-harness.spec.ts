@@ -19,6 +19,7 @@ import {
   resolveWorkspaceRange,
   selectWorkspaceClosure,
   type WorkspaceManifest,
+  assertClientBuildVersion,
 } from './package-npm-harness.ts'
 
 function member(name: string, fields: Partial<Omit<WorkspaceManifest, 'name'>> = {}): WorkspaceManifest {
@@ -28,6 +29,18 @@ function member(name: string, fields: Partial<Omit<WorkspaceManifest, 'name'>> =
 function workspaceOf(...members: WorkspaceManifest[]): Map<string, WorkspaceManifest> {
   return new Map(members.map(entry => [entry.name, entry]))
 }
+
+describe('assertClientBuildVersion', () => {
+  it('accepts the harness version, with or without a leading v', () => {
+    expect(() => { assertClientBuildVersion({ DSH_CLIENT_VERSION: '1.2.1' }, '1.2.1') }).not.toThrow()
+    expect(() => { assertClientBuildVersion({ DSH_CLIENT_VERSION: 'v1.2.1' }, '1.2.1') }).not.toThrow()
+  })
+
+  it('refuses a build without the version or with a different one', () => {
+    expect(() => { assertClientBuildVersion({}, '1.2.1') }).toThrow(/not set.*DSH_CLIENT_VERSION=1\.2\.1/u)
+    expect(() => { assertClientBuildVersion({ DSH_CLIENT_VERSION: '1.1.1' }, '1.2.1') }).toThrow(/"1\.1\.1"/u)
+  })
+})
 
 describe('selectWorkspaceClosure', () => {
   it('follows dependencies, peers, and optionals inside the workspace only', () => {
